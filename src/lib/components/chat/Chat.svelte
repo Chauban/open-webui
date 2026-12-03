@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolveChatModelIds } from './model-selection';
 	import { v4 as uuidv4 } from 'uuid';
 	import { toast } from 'svelte-sonner';
 	import { readableChatError } from '$lib/utils/chat-error';
@@ -1832,7 +1833,7 @@
 
 		const selectedFolderSubscribe = selectedFolder.subscribe(async (folder) => {
 			await tick();
-			if (folder?.data?.model_ids && !equal(selectedModels, folder.data.model_ids)) {
+			if (!fixedTeachingModel && folder?.data?.model_ids && !equal(selectedModels, folder.data.model_ids)) {
 				selectedModels = folder.data.model_ids;
 
 				console.log('Set selectedModels from folder data:', selectedModels);
@@ -2494,9 +2495,7 @@
 			}
 		}
 
-		selectedModels = selectedModels.map((modelId) =>
-			chatModels.map((m) => m.id).includes(modelId) ? modelId : ''
-		);
+		selectedModels = resolveChatModelIds(selectedModels, chatModels, fixedTeachingModel);
 
 		await tick();
 		applyPrefillPrompt();
@@ -2593,10 +2592,7 @@
 					messageCount: Object.keys(chatContent?.history?.messages ?? {}).length
 				});
 
-				selectedModels =
-					(chatContent?.models ?? undefined) !== undefined
-						? chatContent.models
-						: [chatContent.models ?? ''];
+				selectedModels = fixedTeachingModel ? [fixedTeachingModel.id] : (chatContent.models ?? ['']);
 
 				if (!($user?.role === 'admin' || ($user?.permissions?.chat?.multiple_models ?? true))) {
 					selectedModels = selectedModels.length > 0 ? [selectedModels[0]] : [''];
@@ -3397,9 +3393,7 @@
 	const submitHandler = async (userPrompt, { _raw = false, messageMeta = undefined } = {}) => {
 		console.log('submitHandler', userPrompt, $chatId);
 
-		const _selectedModels = selectedModels.map((modelId) =>
-			chatModels.map((m) => m.id).includes(modelId) ? modelId : ''
-		);
+		const _selectedModels = resolveChatModelIds(selectedModels, chatModels, fixedTeachingModel);
 
 		if (!equal(selectedModels, _selectedModels)) {
 			selectedModels = _selectedModels;
