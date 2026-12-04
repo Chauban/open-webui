@@ -365,7 +365,7 @@
 							>
 								<option value="">{$i18n.t('Select a model')}</option>
 								{#each $models.filter((m) => m?.owned_by !== 'arena' && !modelIds.includes(m?.id)) as model}
-									<option value={model.id} class="bg-gray-50 dark:bg-gray-700">{model.name}</option>
+									<option value={model.id} class="bg-gray-50 dark:bg-gray-700">{model.display_name ?? model.name}</option>
 								{/each}
 							</select>
 

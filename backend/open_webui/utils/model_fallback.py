@@ -98,6 +98,7 @@ async def validate_model_fallback(request, user, form, previous=None, db=None):
 
 
 async def fallback_options(request, user):
+    from open_webui.utils.model_identity import staff_model_name
     from open_webui.routers.openai import get_all_models, get_openai_connection
 
     catalog = await get_all_models(request, user=user)
@@ -122,7 +123,7 @@ async def fallback_options(request, user):
         options.append(
             {
                 'id': model_id,
-                'name': info.name if info else model.get('name') or model_id,
+                'name': staff_model_name(info.name, model.get('name') or model_id) if info else model.get('name') or model_id,
                 'provider': urlsplit(url).hostname or '',
                 'connection': model['urlIdx'],
             }

@@ -35,7 +35,7 @@ from open_webui.services.education import teaching_preparations as preparations
 from open_webui.services.education import teaching_search
 from open_webui.services.education import teaching_model_settings
 from open_webui.services.education import teaching_trials as trials
-from open_webui.services.education.ai_steps import available_models, get_ai_step_policy
+from open_webui.services.education.ai_steps import available_models, get_ai_step_policy, staff_step_models
 from open_webui.services.education.teaching_runtime import model_policy, validate_binding
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from sqlalchemy.orm import Session
@@ -62,7 +62,7 @@ async def teacher(user=Depends(get_verified_user)):
 @router.get('/teacher/teaching-models')
 async def teaching_models(request: Request, user=Depends(teacher)):
     policy = await model_policy()
-    models = await available_models(request, user)
+    models = await staff_step_models(request, user)
     return {
         'search_available': await teaching_search.available(),
         'policy': policy.model_dump(),

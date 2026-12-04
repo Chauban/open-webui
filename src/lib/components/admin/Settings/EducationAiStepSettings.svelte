@@ -35,6 +35,7 @@
 	export let views: AiStepView[] = [];
 	/** 可选的模型(管理员看到的全部模型)。 */
 	export let models: Array<{
+		display_name?: string;
 		id: string;
 		name?: string;
 		owned_by?: string;
@@ -206,7 +207,7 @@
 							<option value={policy[step.key].model}>{policy[step.key].model}</option>
 						{/if}
 						{#each choices(step.key) as model (model.id)}
-							<option value={model.id}>{model.name ?? model.id}</option>
+							<option value={model.id}>{model.display_name ?? model.name ?? model.id}</option>
 						{/each}
 					</select>
 					<select

@@ -197,7 +197,7 @@
 								<option value="" selected>{$i18n.t('Current Model')}</option>
 								{#each modelOptions as model}
 									<option value={model.id} class="bg-gray-100 dark:bg-gray-700">
-										{model.name}
+										{model.display_name ?? model.name}
 										{model?.connection_type === 'local' ? `(${$i18n.t('Local')})` : ''}
 									</option>
 								{/each}
@@ -218,7 +218,7 @@
 								<option value="" selected>{$i18n.t('Current Model')}</option>
 								{#each modelOptions as model}
 									<option value={model.id} class="bg-gray-100 dark:bg-gray-700">
-										{model.name}
+										{model.display_name ?? model.name}
 										{model?.connection_type === 'local' ? `(${$i18n.t('Local')})` : ''}
 									</option>
 								{/each}
@@ -298,7 +298,7 @@
 							<option value="" selected>{$i18n.t('Current Model')}</option>
 							{#each modelOptions as model}
 								<option value={model.id} class="bg-gray-100 dark:bg-gray-700">
-									{model.name}
+									{model.display_name ?? model.name}
 									{model?.connection_type === 'local' ? `(${$i18n.t('Local')})` : ''}
 								</option>
 							{/each}

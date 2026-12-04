@@ -3334,7 +3334,7 @@
 		atSelectedModel = undefined;
 		selectedModels = [model.id];
 		saveSessionSelectedModels();
-		toast.success(`Model switched to: ${model.id}`);
+		toast.success(`Model switched to: ${model.display_name ?? model.name}`);
 		messageInput?.setText('');
 		prompt = '';
 		messageInput?.focus({ preventScroll: true });

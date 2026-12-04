@@ -1081,6 +1081,7 @@ async def update_user_by_id(
             if await Auths.update_user_password_by_id(user_id, hashed, db=db):
                 await revoke_user_tokens(request, user_id)
 
+        previous_education_role = await get_education_role(user, db=db)
         effective_education_role = form_data.education_role
         if form_data.role != 'admin' and effective_education_role not in {'student', 'teacher'}:
             effective_education_role = 'student'
@@ -1174,13 +1175,13 @@ async def update_user_by_id(
                     data={'updated_fields': updated_fields},
                 )
 
-            if role_changed:
+            if role_changed or previous_education_role != effective_education_role:
                 await publish_event(
                     request,
                     EVENTS.USER_ROLE_UPDATED,
                     actor=session_user,
                     subject_id=user_id,
-                    data={'role': updated_user.role},
+                    data={'role': updated_user.role, 'education_role': effective_education_role},
                 )
 
             if form_data.password:

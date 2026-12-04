@@ -135,7 +135,7 @@
 
 			summary = summaryRes ?? summary;
 
-			const modelsMap = new Map($models.map((m) => [m.id, m.name || m.id]));
+			const modelsMap = new Map($models.map((m) => [m.id, m.display_name ?? (m.name || m.id)]));
 			modelStats = (modelsRes?.models ?? []).map((entry) => ({
 				...entry,
 				name: modelsMap.get(entry.model_id) || entry.model_id

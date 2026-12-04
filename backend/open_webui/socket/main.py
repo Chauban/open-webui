@@ -9,6 +9,11 @@ from typing import Any
 
 import pycrdt as Y
 import socketio
+from engineio.packet import Packet as EnginePacket
+from socketio.packet import ACK, EVENT
+from open_webui.services.education.identity import get_education_role
+from open_webui.utils.model_identity import internal_model_id
+from open_webui.utils.student_model_view import StudentModelView
 from open_webui.config import (
     CORS_ALLOW_ORIGIN,
 )
@@ -86,6 +91,40 @@ class JSONOnlyPacket(Packet):
         return super().reconstruct_binary(data, [list(attachment) for attachment in attachments])
 
 
+class ModelAwareSocketServer(socketio.AsyncServer):
+    """Project per local recipient, including Redis fanout and calls with acknowledgments."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.student_connections = {}
+
+    async def set_model_audience(self, sid, user, app):
+        transport = self.manager.eio_sid_from_sid(sid, '/')
+        if await get_education_role(user) not in ('admin', 'teacher'):
+            self.student_connections[transport] = app
+        else:
+            self.student_connections.pop(transport, None)
+
+    def student_packet(self, eio_sid, packet):
+        state = getattr(self.student_connections[eio_sid], 'state', None)
+        defaults = {m['id']: m.get('name') or m['id'] for m in getattr(state, 'BASE_MODELS', [])}
+        view = StudentModelView(getattr(state, 'MODELS', MODELS), defaults)
+        return self.packet_class(packet.packet_type, namespace=packet.namespace,
+                                 id=packet.id, data=view.outgoing(packet.data))
+
+    async def _send_packet(self, eio_sid, pkt):
+        if eio_sid in self.student_connections and pkt.packet_type in (EVENT, ACK):
+            pkt = self.student_packet(eio_sid, pkt)
+        await super()._send_packet(eio_sid, pkt)
+
+    async def _send_eio_packet(self, eio_sid, eio_pkt):
+        # Socket.IO broadcasts arrive here pre-encoded and shared by the whole room.
+        if eio_sid in self.student_connections and isinstance(eio_pkt.data, str) and eio_pkt.data.startswith('2'):
+            pkt = self.student_packet(eio_sid, self.packet_class(encoded_packet=eio_pkt.data))
+            eio_pkt = EnginePacket(eio_pkt.packet_type, pkt.encode())
+        await super()._send_eio_packet(eio_sid, eio_pkt)
+
+
 if WEBSOCKET_MANAGER == 'redis':
     sentinel_hosts = WEBSOCKET_SENTINEL_HOSTS or ''
     ws_redis_url = (
@@ -94,7 +133,7 @@ if WEBSOCKET_MANAGER == 'redis':
         else WEBSOCKET_REDIS_URL
     )
     redis_manager = socketio.AsyncRedisManager(ws_redis_url, redis_options=WEBSOCKET_REDIS_OPTIONS, json=SOCKETIO_JSON)
-    sio = socketio.AsyncServer(
+    sio = ModelAwareSocketServer(
         cors_allowed_origins=SOCKETIO_CORS_ORIGINS,
         async_mode='asgi',
         json=SOCKETIO_JSON,
@@ -109,7 +148,7 @@ if WEBSOCKET_MANAGER == 'redis':
         engineio_logger=WEBSOCKET_SERVER_ENGINEIO_LOGGING,
     )
 else:
-    sio = socketio.AsyncServer(
+    sio = ModelAwareSocketServer(
         cors_allowed_origins=SOCKETIO_CORS_ORIGINS,
         async_mode='asgi',
         json=SOCKETIO_JSON,
@@ -400,6 +439,11 @@ async def disconnect_user_sessions(user_id: str):
 async def usage(sid, data):
     if await get_socket_session_user(sid):
         model_id = data['model']
+        if sio.manager.eio_sid_from_sid(sid, '/') in sio.student_connections:
+            try:
+                model_id = internal_model_id(model_id)
+            except (AttributeError, ValueError):
+                return
         # Record the timestamp for the last update
         current_time = int(time.time())
 
@@ -432,6 +476,7 @@ async def connect(sid, environ, auth):
                 ),
                 'last_seen_at': int(time.time()),
             }
+            await sio.set_model_audience(sid, user, fastapi_app)
             SESSION_POOL[sid] = socket_user
             await sio.save_session(sid, {'user': socket_user})
             await sio.enter_room(sid, f'user:{user.id}')
@@ -464,6 +509,7 @@ async def user_join(sid, data):
         'last_seen_at': int(time.time()),
     }
 
+    await sio.set_model_audience(sid, user, fastapi_app)
     SESSION_POOL[sid] = socket_user
     await sio.save_session(sid, {'user': socket_user})
     await sio.enter_room(sid, f'user:{user.id}')
@@ -933,6 +979,7 @@ async def yjs_awareness_update(sid, data):
 
 @sio.event
 async def disconnect(sid, reason=None):
+    sio.student_connections.pop(sio.manager.eio_sid_from_sid(sid, '/'), None)
     if sid in SESSION_POOL:
         del SESSION_POOL[sid]
 

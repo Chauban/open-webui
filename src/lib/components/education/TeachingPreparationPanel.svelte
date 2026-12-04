@@ -543,7 +543,7 @@
 		>
 			<p>
 				{draft.title}{#if argument}
-					· {ai.model_id} · {$i18n.t(ai.thinking)}{/if} · {$i18n.t('班级')}：{assignment
+					· {selected?.name ?? ai.model_id} · {$i18n.t(ai.thinking)}{/if} · {$i18n.t('班级')}：{assignment
 					? 1
 					: selectedClassroomIds.size} · {(assignment && preparation?.payload.assignment.due_at
 					? toLocalDateTimeInput(preparation?.payload.assignment.due_at)

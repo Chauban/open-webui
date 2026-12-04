@@ -146,7 +146,7 @@
 						bind:value={selectedModelId}
 					>
 						{#each $models as model}
-							<option value={model.id} class="bg-gray-50 dark:bg-gray-700">{model.name}</option>
+							<option value={model.id} class="bg-gray-50 dark:bg-gray-700">{model.display_name ?? model.name}</option>
 						{/each}
 					</select>
 				</div>

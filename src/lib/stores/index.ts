@@ -178,6 +178,7 @@ export const playingNotificationSound = writable(false);
 export type Model = OpenAIModel;
 
 type BaseModel = {
+	display_name?: string;
 	id: string;
 	name: string;
 	info?: ModelConfig;

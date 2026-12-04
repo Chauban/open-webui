@@ -6,6 +6,7 @@
 	type TeachingModelOption = {
 		id: string;
 		name: string;
+		display_name?: string;
 		owned_by: string;
 		pipe?: unknown;
 		pipeline?: unknown;
@@ -121,7 +122,7 @@
 		)}
 	</p>
 	{#each publicModels as model}<label class="flex gap-2"
-			><input type="checkbox" bind:group={selected} value={model.id} />{model.name}</label
+			><input type="checkbox" bind:group={selected} value={model.id} />{model.display_name ?? model.name}</label
 		>{:else}<p class="text-sm text-gray-500">
 			{$i18n.t('No public models available. Make a model public in Model Settings first.')}
 		</p>{/each}
@@ -133,14 +134,14 @@
 				recommended = event.currentTarget.value;
 			}}
 			><option value="">{$i18n.t('不指定')}</option>{#each selectedPublicModels as model}<option
-					value={model.id}>{model.name}</option
+					value={model.id}>{model.display_name ?? model.name}</option
 				>{/each}</select
 		></label
 	>
 	{#each sources as source}
 		<details class="my-3 rounded-lg border p-3" open={!selectedIds.includes(source)}>
 			<summary
-				>{source} · {$i18n.t('已布置作业')} ({assignments.filter((item) => item.model_id === source)
+				>{publicModels.find((model) => model.id === source)?.display_name ?? source} · {$i18n.t('已布置作业')} ({assignments.filter((item) => item.model_id === source)
 					.length})</summary
 			>
 			<ul class="my-2 text-sm">
@@ -157,7 +158,7 @@
 							: $i18n.t('请选择替代模型')}</option
 					>
 					{#each selectedPublicModels.filter((model) => model.id !== source) as model}
-						<option value={model.id}>{model.name} ({model.id})</option>
+						<option value={model.id}>{model.display_name ?? model.name}</option>
 					{/each}
 				</select>
 			</label>

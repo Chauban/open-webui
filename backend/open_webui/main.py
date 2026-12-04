@@ -230,6 +230,8 @@ from open_webui.utils.access_control.chat import (
 from open_webui.utils.access_control.folders import has_folder_write_access
 from open_webui.utils.actions import chat_action as chat_action_handler
 from open_webui.utils.asgi_middleware import AppHTTPMiddleware
+from open_webui.utils.student_model_http import StudentModelMiddleware
+from open_webui.utils.model_identity import default_model_names, staff_model_label
 from open_webui.utils.audit import AuditLevel, AuditLoggingMiddleware
 from open_webui.utils.auth import (
     create_admin_user,
@@ -794,6 +796,8 @@ if audit_level != AuditLevel.NONE:
         max_body_size=MAX_BODY_LOG_SIZE,
     )
 
+app.add_middleware(StudentModelMiddleware)
+
 if ENABLE_COMPRESSION_MIDDLEWARE:
     app.add_middleware(CompressMiddleware)
 
@@ -893,6 +897,10 @@ async def get_models(request: Request, refresh: bool = False, user=Depends(get_v
     # Access-filter first so the per-model payload work below only runs for
     # models the caller can actually see.
     models = await get_filtered_models(models, user)
+
+    if getattr(request.state, 'model_view_role', None) in ('admin', 'teacher'):
+        defaults = default_model_names(request)
+        models = [{**m, 'display_name': staff_model_label(m, defaults)} for m in models]
 
     for model in models:
         info = model.get('info') if isinstance(model.get('info'), dict) else {}

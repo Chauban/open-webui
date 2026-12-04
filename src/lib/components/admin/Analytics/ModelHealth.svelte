@@ -21,7 +21,10 @@
 	let offset = 0;
 	let version = 0;
 	let detailVersion = 0;
-	const name = (id: string) => $models.find((model) => model.id === id)?.name || id;
+	const name = (id: string) => {
+		const model = $models.find((entry) => entry.id === id);
+		return model?.display_name ?? model?.name ?? id;
+	};
 	const rate = (value: number | null) => (value === null ? '—' : `${(value * 100).toFixed(1)}%`);
 	const date = (value: number | null) => (value ? new Date(value * 1000).toLocaleString() : '—');
 	const seconds = (value: number | null) =>

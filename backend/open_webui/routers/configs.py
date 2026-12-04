@@ -25,6 +25,7 @@ from open_webui.services.education.ai_steps import (
     StepModelNotAllowed,
     StepView,
     available_models,
+    staff_step_models,
     describe_steps,
     ensure_step_models_valid,
     get_ai_step_policy,
@@ -880,7 +881,7 @@ async def get_education_config_values(request: Request, user) -> dict:
     values['EDUCATION_COACHING_PROMPT_DEFAULTS'] = DEFAULT_EDUCATION_COACHING_PROMPTS
     values['EDUCATION_AI_STEPS'] = list(AI_STEPS)
     values['EDUCATION_RETRY_SCOPES'] = list(RETRY_SCOPES)
-    models = await available_models(request, user)
+    models = await staff_step_models(request, user)
     values['EDUCATION_AI_STEP_VIEWS'] = describe_steps(
         EducationAiStepPolicy.model_validate(values['EDUCATION_AI_STEP_SETTINGS']), models
     )

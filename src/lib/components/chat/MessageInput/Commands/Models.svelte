@@ -22,7 +22,7 @@
 			.map((model) => {
 				const _item = {
 					...model,
-					modelName: model?.name,
+					modelName: model?.display_name ?? model?.name,
 					tags: model?.info?.meta?.tags?.map((tag) => tag.name).join(' '),
 					desc: model?.info?.meta?.description
 				};
@@ -66,7 +66,7 @@
 
 {#if filteredItems.length > 0}
 	{#each filteredItems as model, modelIdx}
-		<Tooltip content={model.id} placement="top-start">
+		<Tooltip content={model.display_name ?? model.name} placement="top-start">
 			<button
 				class="flex h-[1.6875rem] w-full items-center rounded-xl px-2 text-left text-[0.8125rem] hover:bg-gray-50/40 dark:hover:bg-gray-800/40 {modelIdx ===
 				selectedIdx
@@ -95,7 +95,7 @@
 						}}
 					/>
 					<div class="min-w-0 truncate">
-						{model.name}
+						{model.display_name ?? model.name}
 					</div>
 				</div>
 			</button>
