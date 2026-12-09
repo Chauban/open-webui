@@ -9,6 +9,14 @@
 | [server/](server/README.md)     | 服务器脚本、systemd 单元和 Nginx 配置副本           |
 | [实例记录](#实例记录与相关资料) | 现网与哈工深部署流程                                |
 
+## 生产实例慢查询日志
+
+2026-12-09 已在南科大和哈工深的 PostgreSQL 16 业务库 `rightwrite` 设置数据库级默认值 `log_min_duration_statement = '1s'` 和 `log_parameter_max_length = 0`。新连接生效，应用连接池随本次部署重建。两台分别用新连接执行不含业务数据的 1.05 秒探针，均在 `/var/log/postgresql/postgresql-16-main.log` 找到对应的 duration 记录。常规语句日志省略绑定参数，SQL 中的字面量仍可能出现。
+
+同日两个实例均在完成部署前备份后上线批改队列修复 `8615b3fe6`，服务健康检查通过，公网首页返回 200，公网 `/_app/version.json` 均与部署提交一致。
+
+核查时连接业务库执行 `SHOW log_min_duration_statement` 和 `SHOW log_parameter_max_length`。数据库级默认值只适用于连接到该库的会话；在默认的 postgres 库执行 SHOW 会看到不同配置。查询耗时从数据库收到语句开始计算，应用获取连接所花的时间需对照服务日志。回退这次配置可分别执行 `ALTER DATABASE rightwrite RESET log_min_duration_statement` 和 `ALTER DATABASE rightwrite RESET log_parameter_max_length`，新连接恢复继承上层设置。
+
 ## 本地入口
 
 Windows 使用 **Git Bash**，不要使用系统的 WSL `bash.exe`。Linux/macOS 使用 Bash。从克隆仓库的根目录执行：
