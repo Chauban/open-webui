@@ -102,6 +102,37 @@ def test_transport_refresh_still_rejects_a_different_model_or_teaching_filter(en
     assert not env.calls
 
 
+def test_first_read_and_submit_when_primary_disappears_from_catalog(env, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from open_webui.models.models import ModelForm, Models
+    from open_webui.routers import openai
+    from open_webui.utils import models
+    from open_webui.test.apps.webui.routers.test_teaching_trials import DRAFT, _submit_body
+
+    source = ModelForm(id='model-A', name='Tutor', params={}, meta={'fallback_model_id': 'model-B'})
+    assignment = publish(env, prepare(env)).json()[0]
+    sid = student_session(env, assignment)
+    assert asyncio.run(Models.insert_new_model(source, env.teacher.id))
+    advertised = {'id': 'model-B', 'name': 'Backup', 'owned_by': 'openai', 'urlIdx': 1}
+    state = env.client.app.state
+    state.OPENAI_MODELS = {'model-B': advertised}
+    state.BASE_MODELS = []
+    monkeypatch.setattr(models, 'get_all_base_models', AsyncMock(return_value=[advertised]))
+    monkeypatch.setattr(openai, 'get_openai_connection', AsyncMock(return_value=('https://backup.example', '', {})))
+    request = SimpleNamespace(app=env.client.app)
+    asyncio.run(models.get_all_models(request, user=env.student))
+    assert 'model-A' in state.MODELS
+    assert 'model-A' not in state.OPENAI_MODELS
+    response = env.client.post(f'/api/v1/writing-sessions/{sid}/readings', json={'purpose': 'first_read'})
+    assert response.status_code == 200, response.text
+    reading = response.json()
+    assert reading['status'] == 'ready'
+    assert reading['context']['config']['binding']['fallback']['model_id'] == 'model-B'
+    submitted = env.client.post(f'/api/v1/assignments/{assignment["id"]}/submit', json=_submit_body(sid, DRAFT))
+    assert submitted.status_code == 200, submitted.text
+
+
 def test_current_fallback_is_captured_once_and_real_adapter_switches_after_timeout(routing, monkeypatch):
     from open_webui.routers import openai
     from open_webui.utils.model_fallback import provider_route

@@ -150,13 +150,25 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
     # Single O(1) lookup by model ID.
     base_model_lookup = {model['id']: model for model in models}
 
-    existing_ids = {m['id'] for m in models}
+    existing_ids = set(base_model_lookup)
+    disabled_ids = {item.id for item in custom_models if not item.is_active}
 
     for custom_model in custom_models:
         if custom_model.base_model_id is None:
             # Override applied directly to a base model (shares the same ID)
             model = base_model_lookup.get(custom_model.id)
 
+            # Keep the logical model selectable when only its authorized backup is advertised.
+            if model is None and custom_model.is_active and custom_model.meta:
+                target = custom_model.meta.fallback_model_id
+                backup = base_model_lookup.get(target)
+                if backup and backup.get('urlIdx') is not None and target not in disabled_ids:
+                    model = {
+                        'id': custom_model.id, 'object': 'model', 'owned_by': 'openai',
+                        'created': custom_model.created_at,
+                        **{k: backup[k] for k in ('thinking_format', 'thinking_support') if k in backup},
+                    }
+                    models.append(model)
             if model:
                 if custom_model.is_active:
                     model['name'] = custom_model.name

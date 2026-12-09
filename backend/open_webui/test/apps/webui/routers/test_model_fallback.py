@@ -141,6 +141,18 @@ def test_timeout_switches_address_key_model_without_changing_input(routing):
     assert 'key-1' not in json.dumps(attempts)
 
 
+def test_catalog_missing_primary_sends_only_to_authorized_backup(routing, monkeypatch):
+    r = routing
+    del r.request.app.state.OPENAI_MODELS['primary']
+    catalog = {'data': list(r.request.app.state.OPENAI_MODELS.values())}
+    monkeypatch.setattr(openai, 'get_all_models', AsyncMock(return_value=catalog))
+    r.outcomes[:] = [FakeResponse(200, OK)]
+    assert run(r) == OK
+    assert len(r.sent) == 1
+    assert json.loads(r.sent[0]['data'])['model'] == 'google/backup'
+    assert r.request.state.reading_context['provider_attempts'][0]['fallback']
+
+
 def test_success_never_calls_backup(routing):
     routing.outcomes[:] = [FakeResponse(200, OK)]
     assert run(routing) == OK

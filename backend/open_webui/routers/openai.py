@@ -1566,6 +1566,10 @@ async def generate_chat_completion(request: Request, form_data: dict, user):
     return await diagnostics.observe(response, finalize=external is None)
 
 
+class _PrimaryRouteMissing(Exception):
+    """The provider catalog no longer contains the primary transport."""
+
+
 async def _generate_with_fallback(request, form_data, user, diagnostics):
     from open_webui.services.education.teaching_runtime import authorized_binding
     from open_webui.utils.model_fallback import notify_retry, resolve_fallback
@@ -1585,7 +1589,7 @@ async def _generate_with_fallback(request, form_data, user, diagnostics):
                 return await _generate_chat_completion(
                     request, copy.deepcopy(form_data), user, fallback_plan=fallback, diagnostics=diagnostics
                 )
-            except asyncio.TimeoutError:
+            except (asyncio.TimeoutError, _PrimaryRouteMissing):
                 disconnected = getattr(request, 'is_disconnected', None)
                 if disconnected and await disconnected():
                     raise asyncio.CancelledError()
@@ -1667,9 +1671,11 @@ async def _generate_chat_completion(
 
     # Check if model is already in app state cache to avoid expensive get_all_models() call
     models = request.app.state.OPENAI_MODELS
-    if not models or model_id not in models:
-        await get_all_models(request, user=user)
-        models = request.app.state.OPENAI_MODELS
+    if not use_fallback and model_id not in models:
+        catalog = await get_all_models(request, user=user)
+        models = {entry['id']: entry for entry in catalog['data']}
+        if fallback_plan and model_id not in models:
+            raise _PrimaryRouteMissing()
     if use_fallback:
         from open_webui.utils.model_fallback import provider_route
 
