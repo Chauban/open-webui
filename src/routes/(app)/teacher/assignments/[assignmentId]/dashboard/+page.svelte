@@ -40,6 +40,7 @@
 	let assignmentTitle = '';
 	let taskMode = 'from_scratch';
 	let loadError = '';
+	let destroyed = false;
 	let unsubscribeNotifications;
 	let notificationsInitialized = false;
 	let insight: ChallengeInsight | null = null;
@@ -186,6 +187,7 @@
 			})
 			.catch(() => {});
 		await loadDashboard();
+		if (destroyed) return;
 		// 收到教学通知(如新提交)时后台刷新
 		unsubscribeNotifications = educationNotificationSummary.subscribe(() => {
 			if (!notificationsInitialized) {
@@ -197,6 +199,7 @@
 	});
 
 	onDestroy(() => {
+		destroyed = true;
 		unsubscribeNotifications?.();
 	});
 </script>

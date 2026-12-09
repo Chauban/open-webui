@@ -4,7 +4,7 @@
 	import { isRevision } from '$lib/utils/task-types';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
-	import { getContext, onDestroy, onMount } from 'svelte';
+	import { getContext, onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { toast } from 'svelte-sonner';
 	import dayjs from '$lib/dayjs';
@@ -76,8 +76,7 @@
 	let classrooms = [];
 	let assignments = [];
 	let loadSeq = 0;
-	let unsubscribeNotifications;
-	let notificationsInitialized = false;
+	let mounted = false;
 
 	$: scoped = Boolean(assignmentId);
 	// 修订初稿作业「用了 AI 吗」永远是用了(首轮通读是平台发起的)，这一列改看修改清单。
@@ -165,16 +164,37 @@
 				...(scoped ? { assignment_id: assignmentId } : {}),
 				types: ['submission_created']
 			});
-			educationNotificationSummary.set(
-				await getEducationNotificationSummary(localStorage.token).catch(() => null)
-			);
+			if (!mounted) return;
+			const summary = await getEducationNotificationSummary(localStorage.token).catch(() => null);
+			if (mounted) educationNotificationSummary.set(summary);
 		} catch (error) {
 			console.error('Failed to mark education notifications as read:', error);
 		}
 	};
 
-	onMount(async () => {
-		await reload();
+	onMount(() => {
+		mounted = true;
+		let refreshing = false;
+		let pending = false;
+		const refresh = async () => {
+			pending = true;
+			if (refreshing) return;
+			refreshing = true;
+			try {
+				while (mounted && pending) {
+					pending = false;
+					await reload();
+					if (mounted) await clearSubmissionNotifications();
+				}
+			} finally {
+				refreshing = false;
+			}
+		};
+		const onSubmission = (event: Event) => {
+			if (!assignmentId || (event as CustomEvent<string>).detail === assignmentId) void refresh();
+		};
+		window.addEventListener('education:submission-created', onSubmission);
+		void refresh();
 		if (!scoped) {
 			getTeacherClassrooms(localStorage.token)
 				.then((res) => (classrooms = res ?? []))
@@ -183,22 +203,11 @@
 				.then((res) => (assignments = res ?? []))
 				.catch(() => {});
 		}
-		await clearSubmissionNotifications();
-
-		// 新提交通知到达时自动刷新;summary 里没有未读提交就跳过,避免 mark-read 回写触发循环
-		unsubscribeNotifications = educationNotificationSummary.subscribe((summary) => {
-			if (!notificationsInitialized) {
-				notificationsInitialized = true;
-				return;
-			}
-			if ((summary?.by_type?.submission_created ?? 0) === 0) return;
-			reload();
-			clearSubmissionNotifications();
-		});
-	});
-
-	onDestroy(() => {
-		unsubscribeNotifications?.();
+		return () => {
+			mounted = false;
+			loadSeq++;
+			window.removeEventListener('education:submission-created', onSubmission);
+		};
 	});
 </script>
 
