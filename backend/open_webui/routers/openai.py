@@ -1591,7 +1591,7 @@ async def _generate_with_fallback(request, form_data, user, diagnostics):
                 )
             except (asyncio.TimeoutError, _PrimaryRouteMissing):
                 disconnected = getattr(request, 'is_disconnected', None)
-                if disconnected and await disconnected():
+                if not getattr(request.state, 'detached_chat_task', False) and disconnected and await disconnected():
                     raise asyncio.CancelledError()
                 switched = True
                 await notify_retry(request, metadata)

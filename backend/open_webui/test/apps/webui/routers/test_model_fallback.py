@@ -143,6 +143,8 @@ def test_timeout_switches_address_key_model_without_changing_input(routing):
 
 def test_catalog_missing_primary_sends_only_to_authorized_backup(routing, monkeypatch):
     r = routing
+    r.request.state.detached_chat_task = True
+    r.request.is_disconnected = AsyncMock(return_value=True)
     del r.request.app.state.OPENAI_MODELS['primary']
     catalog = {'data': list(r.request.app.state.OPENAI_MODELS.values())}
     monkeypatch.setattr(openai, 'get_all_models', AsyncMock(return_value=catalog))

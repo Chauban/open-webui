@@ -1923,6 +1923,8 @@ async def chat_completion(
                 subagent_results.append(await process)
                 continue
 
+            # The POST returns a task ID. Explicit task cancellation controls its lifetime.
+            request.state.detached_chat_task = True
             task_id, _ = await create_task(
                 request.app.state.redis,
                 process,
