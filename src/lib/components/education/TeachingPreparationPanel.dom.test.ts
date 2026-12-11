@@ -263,15 +263,18 @@ test('发布前保存期间再编辑不会发布未经确认的新内容', async
 	expect(saved.payload.assignment.due_at).toBe(new Date('2026-12-03T23:59').getTime() / 1000);
 });
 
-test.each(['from_scratch', 'revise_draft'] as const)(
-	'普通作业 %s 也自动保存完整表单',
-	async (taskMode) => {
+test.each([
+	['from_scratch', false],
+	['revise_argument', true]
+] as const)(
+	'%s 自动保存完整作业表单',
+	async (taskMode, supportsTrial) => {
 		const view = show({
 			draft: { ...draft, taskMode },
 			template: { ...template, task_mode: taskMode }
 		});
 		await ready();
-		expect(screen.queryByRole('button', { name: '用样稿试教' })).toBeNull();
+		expect(Boolean(screen.queryByRole('button', { name: '用样稿试教' }))).toBe(supportsTrial);
 		await view.rerender({
 			draft: {
 				...draft,

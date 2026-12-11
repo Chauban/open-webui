@@ -131,6 +131,16 @@ afterEach(() => {
 	sessionStorage.clear();
 });
 
+test('学生打开已更新辅导配置的作业时不展示更新提醒或修改说明', async () => {
+	const data = workspace(true);
+	const summary = { revision: 2, change_summary: '辅导线路切换说明' };
+	data.initial_state.teaching_summary = summary;
+	render(WritingWorkspaceShell, { props: { loadWorkspace: async () => data }, context });
+	await screen.findByRole('button', { name: 'Withdraw first draft' });
+	expect(screen.queryByText(/老师更新了 AI 辅导方式/)).toBeNull();
+	expect(screen.queryByText(summary.change_summary, { exact: false })).toBeNull();
+});
+
 async function confirmDraft() {
 	await waitFor(() =>
 		expect((screen.getByTestId('workspace-editor') as HTMLTextAreaElement).readOnly).toBe(false)
