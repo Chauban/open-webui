@@ -47,7 +47,7 @@ def create(client, teacher):
         {'image_reading_enabled': True},
         {'challenge_enabled': True, 'challenge_focus_keys': ['ideas']},
         {'challenge_rounds': 2},
-        {'task_mode': 'revise_draft'},
+        {'task_mode': 'revise_argument'},
         {'model_params': {'thinking': 'medium', 'students_choose_thinking': False}},
         {'adopt_latest_teaching_config': True},
         {'classroom_id': 'other-classroom'},

@@ -17,7 +17,7 @@ from open_webui.test.apps.webui.routers.test_education_smoke import (
     UserContext,
     _fake_challenge_model,
     _respond,
-    _revise_draft_with_baseline,
+    _revise_argument_with_baseline,
     _setup_challenge_assignment,
     _start_challenge,
     _submit_body,
@@ -75,27 +75,16 @@ _ALL_OK = {
 
 def _first_read_model(client, teacher, student, SessionLocal):
     from unittest.mock import patch
-    import json
     from open_webui.models.education_types import RevisionReading
 
-    _, session_id = _revise_draft_with_baseline(client, teacher, student)
+    _, session_id = _revise_argument_with_baseline(client, teacher, student)
     calls = []
 
-    async def fake(request, user, step, model, messages, policy=None):
-        calls.append(model.model_id)
-        return {
-            'choices': [
-                {
-                    'message': {
-                        'content': json.dumps(
-                            {'understanding': 'Draft', 'strength': None, 'focus': [], 'overview': 'Read'}
-                        )
-                    }
-                }
-            ]
-        }
+    async def fake(request, user, config, context, messages, stream=False):
+        calls.append(config['ai']['model_id'])
+        return {'choices': [{'finish_reason': 'stop', 'message': {'content': '已读完初稿。'}}]}
 
-    with patch('open_webui.services.education.revision_reading.call_step_model', fake):
+    with patch('open_webui.services.education.teaching_runtime.execute', fake):
         res = client.post(
             f'/api/v1/writing-sessions/{session_id}/readings', json={'purpose': 'first_read', 'model_id': 'test-model'}
         )
@@ -105,20 +94,20 @@ def _first_read_model(client, teacher, student, SessionLocal):
     return calls[0], recorded, session_id
 
 
-def test_first_read_follows_the_student_until_the_admin_picks_a_model(education_client):
+def test_revision_first_read_uses_the_published_teacher_model(education_client):
     client, teacher, _, student, _, SessionLocal = education_client
-    client.app.state.MODELS = MODELS
+    client.app.state.MODELS = dict(MODELS)
 
-    assert _first_read_model(client, teacher, student, SessionLocal)[:2] == ('test-model', 'test-model')
+    assert _first_read_model(client, teacher, student, SessionLocal)[:2] == ('isolated-model', 'isolated-model')
 
 
-def test_first_read_uses_the_admin_model_and_freezes_it(education_client):
+def test_revision_first_read_keeps_the_teacher_model_when_admin_sets_a_step_model(education_client):
     client, teacher, _, student, _, SessionLocal = education_client
-    client.app.state.MODELS = MODELS
+    client.app.state.MODELS = dict(MODELS)
     _set_step_models(first_read='diagnosis-model')
 
     used, recorded, session_id = _first_read_model(client, teacher, student, SessionLocal)
-    assert (used, recorded) == ('diagnosis-model', 'diagnosis-model')
+    assert (used, recorded) == ('isolated-model', 'isolated-model')
 
     UserContext.current_user = student
     with SessionLocal() as db:
@@ -127,15 +116,15 @@ def test_first_read_uses_the_admin_model_and_freezes_it(education_client):
     assert submit.status_code == 200, submit.text
     with SessionLocal() as db:
         stats = db.get(Submission, submit.json()['submission_id']).stats_json
-    assert stats['revision_readings'][0]['model_id'] == 'diagnosis-model'
+    assert stats['revision_readings'][0]['model_id'] == 'isolated-model'
 
 
-def test_deleted_admin_model_falls_back_to_the_student_pick(education_client):
+def test_missing_admin_step_model_leaves_the_published_teacher_model(education_client):
     client, teacher, _, student, _, SessionLocal = education_client
-    client.app.state.MODELS = MODELS
+    client.app.state.MODELS = dict(MODELS)
     _set_step_models(first_read='deleted-model')
 
-    assert _first_read_model(client, teacher, student, SessionLocal)[:2] == ('test-model', 'test-model')
+    assert _first_read_model(client, teacher, student, SessionLocal)[:2] == ('isolated-model', 'isolated-model')
 
 
 def test_custom_models_inherit_thinking_support(education_client):

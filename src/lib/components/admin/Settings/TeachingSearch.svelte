@@ -41,7 +41,7 @@
 </script>
 
 <section class="my-4 space-y-3 rounded-xl border p-4 dark:border-gray-700">
-	<h2 class="font-semibold">{$i18n.t('段落论证资料搜索')}</h2>
+	<h2 class="font-semibold">{$i18n.t('初稿修订资料搜索')}</h2>
 	<p class="text-sm text-gray-500">
 		{$i18n.t('使用连接设置中的 DeepSeek 官方密钥。教师再按作业开启；默认关闭，不修改辅导提示词。')}
 	</p>

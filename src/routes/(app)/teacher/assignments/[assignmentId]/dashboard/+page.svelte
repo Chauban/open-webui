@@ -26,6 +26,7 @@
 	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
 	import RevisionOverviewCell from '$lib/components/education/RevisionOverviewCell.svelte';
 	import { assignmentTabs } from '$lib/components/education/teacher-nav';
+	import { isRevision } from '$lib/utils/task-types';
 
 	// 这一页是「单份作业」的分析,此前标题写成「班级概览」。风险只在逐份提交上出现,
 	// 不再做全班加总(加总看不出是谁);逐人卡片改成能排序的表,和提交列表各司其职:
@@ -76,7 +77,7 @@
 		{ key: 'signals', label: 'Process Signals', numeric: true },
 		{ key: 'revision', label: '修订记录', numeric: true }
 	];
-	$: isReviseDraft = taskMode === 'revise_draft';
+	$: isReviseDraft = isRevision(taskMode);
 	$: columns = isReviseDraft ? REVISE_COLUMNS : COLUMNS;
 	$: firstRead = dashboard?.distributions?.first_read ?? null;
 	// 修订初稿作业没有站内导入，改写分布多半是空的，空就不摆这张卡。

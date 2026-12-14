@@ -209,7 +209,7 @@ for args in [
     ('overdue', 2000, 10),
     ('unread', 2000, 0),
     ('scratch', 2000, 10, 'ready', 'from_scratch'),
-    ('literature', 2000, 10, 'ready', 'revise_draft'),
+    ('literature', 2000, 10, 'ready', 'revise_argument'),
     ('returned', 2000, 10),
     ('illustrated', 2000, 10),
 ]:

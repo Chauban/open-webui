@@ -13,7 +13,7 @@ from open_webui.services.education.submission_timing import build_submission_tim
 from open_webui.test.apps.webui.routers.test_education_smoke import (
     UserContext,
     finish_first_read as finish_first_read,
-    _setup_revise_draft_assignment,
+    _setup_revise_argument_assignment,
     _setup_submitted_assignment,
     _submit_assignment,
 )
@@ -78,7 +78,7 @@ def test_pending_resubmission_updates_timing_but_return_preserves_prior_round(ed
 
 def test_late_revision_can_confirm_reset_and_submit_baseline(education_client, finish_first_read):
     client, teacher, _, student, _, _ = education_client
-    assignment, session_id = _setup_revise_draft_assignment(client, teacher, student, due_at=1)
+    assignment, session_id = _setup_revise_argument_assignment(client, teacher, student, due_at=1)
     baseline_url = f'/api/v1/writing-sessions/{session_id}/draft-baseline'
     for _ in range(2):
         confirmed = client.post(baseline_url, json={'text': 'A university writing draft. ' * 30})

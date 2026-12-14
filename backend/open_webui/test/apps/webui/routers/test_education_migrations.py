@@ -440,7 +440,7 @@ def test_single_classroom_per_student_keeps_earliest_membership(tmp_path, monkey
         engine.dispose()
 
 
-def test_task_mode_defaults_and_revise_draft_forbids_challenge(tmp_path, monkeypatch):
+def test_task_mode_defaults_and_revise_argument_forbids_challenge(tmp_path, monkeypatch):
     """作业形式默认从零写作;修订初稿作业在库层面就不能开质疑。"""
     from sqlalchemy.exc import IntegrityError
 
@@ -471,7 +471,7 @@ def test_task_mode_defaults_and_revise_draft_forbids_challenge(tmp_path, monkeyp
             )
             connection.exec_driver_sql(
                 insert_sql.format(extra_columns=", task_mode", extra_values=", ?"),
-                ("revise", 0, "revise_draft"),
+                ("revise", 0, "revise_argument"),
             )
         with engine.connect() as connection:
             rows = dict(
@@ -479,9 +479,9 @@ def test_task_mode_defaults_and_revise_draft_forbids_challenge(tmp_path, monkeyp
                     "SELECT id, task_mode FROM assignment"
                 ).fetchall()
             )
-        assert rows == {"legacy": "from_scratch", "revise": "revise_draft"}
+        assert rows == {"legacy": "from_scratch", "revise": "revise_argument"}
 
-        for values in (("bad-mode", 0, "other"), ("bad-challenge", 1, "revise_draft")):
+        for values in (("bad-mode", 0, "other"), ("bad-challenge", 1, "revise_argument")):
             with pytest.raises(IntegrityError):
                 with engine.begin() as connection:
                     connection.exec_driver_sql(

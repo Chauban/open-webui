@@ -8,7 +8,7 @@ import type { AssignmentDraft } from '$lib/utils/assignment-form';
 afterEach(cleanup);
 const context = new Map([['i18n', readable({ t: (key: string) => key })]]);
 
-test.each(['from_scratch', 'revise_draft', 'revise_argument'] as const)(
+test.each(['from_scratch', 'revise_argument'] as const)(
 	'%s 已有提交后仍能修改评分方式、满分及维度，班级继续锁定',
 	async (taskMode) => {
 		const draft: AssignmentDraft = {
@@ -59,7 +59,7 @@ test.each(['from_scratch', 'revise_draft', 'revise_argument'] as const)(
 	}
 );
 
-test.each(['from_scratch', 'revise_draft', 'revise_argument'] as const)(
+test.each(['from_scratch', 'revise_argument'] as const)(
 	'%s 的 AI 辅导默认展开，折叠保留识图选择与反思题输入',
 	async (taskMode) => {
 		const draft: AssignmentDraft = {

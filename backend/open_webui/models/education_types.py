@@ -14,23 +14,21 @@ class TeacherTaskAccess(Base):
     __tablename__ = 'teacher_task_access'
     __table_args__ = (
         CheckConstraint(
-            '(default_task_mode IS NULL AND NOT from_scratch AND NOT revise_draft AND NOT revise_argument) OR '
+            '(default_task_mode IS NULL AND NOT from_scratch AND NOT revise_argument) OR '
             "(default_task_mode IS NOT NULL AND default_task_mode = 'from_scratch' AND from_scratch) OR "
-            "(default_task_mode IS NOT NULL AND default_task_mode = 'revise_draft' AND revise_draft) OR "
             "(default_task_mode IS NOT NULL AND default_task_mode = 'revise_argument' AND revise_argument)",
             name='teacher_task_default_check',
         ),
     )
     user_id = Column(Text, primary_key=True)
     from_scratch = Column(Boolean, nullable=False, default=True)
-    revise_draft = Column(Boolean, nullable=False, default=False)
     revise_argument = Column(Boolean, nullable=False, default=False)
     default_task_mode = Column(Text, nullable=True)
 
 
 class TeacherTaskAccessForm(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    allowed_task_modes: list[TaskMode] = Field(max_length=3)
+    allowed_task_modes: list[TaskMode] = Field(max_length=2)
     default_task_mode: TaskMode | None
 
     @model_validator(mode='after')
@@ -48,7 +46,7 @@ class TeacherTaskAccessForm(BaseModel):
 class TeachingConfiguration(Base):
     __tablename__ = 'teaching_configuration'
     __table_args__ = (
-        CheckConstraint("task_mode IN ('from_scratch', 'revise_draft', 'revise_argument')", name='teaching_type_check'),
+        CheckConstraint("task_mode IN ('from_scratch', 'revise_argument')", name='teaching_type_check'),
         CheckConstraint('version > 0', name='teaching_version_check'),
     )
     task_mode = Column(Text, primary_key=True)

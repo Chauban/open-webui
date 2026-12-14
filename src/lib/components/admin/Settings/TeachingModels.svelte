@@ -107,7 +107,7 @@
 </script>
 
 <section class="my-4 space-y-3 rounded-xl border p-4 dark:border-gray-700">
-	<h2 class="font-semibold">{$i18n.t('段落论证教学模型')}</h2>
+	<h2 class="font-semibold">{$i18n.t('初稿修订教学模型')}</h2>
 	<p class="text-sm">
 		{$i18n.t(
 			'取消在用模型的授权前，请为下列作业选择替代模型。保存后，学生的下一次初读或交流使用新模型。'

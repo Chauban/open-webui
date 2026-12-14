@@ -153,7 +153,7 @@ async function confirmDraft() {
 }
 
 test.each([
-	{ width: 1280, mode: 'revise_draft' },
+	{ width: 1280, mode: 'revise_argument' },
 	{ width: 375, mode: 'revise_argument' }
 ])('$mode 可直接查看撤回后果，取消保留稿件，确认后才返回初稿步骤', async ({ width, mode }) => {
 	vi.stubGlobal('innerWidth', width);
@@ -265,7 +265,7 @@ function expectWaitingWithDraft() {
 	).toBe(true);
 }
 
-test.each(['revise_argument', 'revise_draft'])('%s 确认初稿后启动初读，失败保留原稿并可重试', async (mode) => {
+test.each(['revise_argument'])('%s 确认初稿后启动初读，失败保留原稿并可重试', async (mode) => {
 	const reading = deferred<void>();
 	api.requestRevisionReading.mockReturnValueOnce(reading.promise);
 	const pending = workspace();
@@ -311,7 +311,7 @@ async function openWriting() {
 	return result;
 }
 
-test.each(['from_scratch', 'revise_draft', 'revise_argument'])(
+test.each(['from_scratch', 'revise_argument'])(
 	'打开 %s 作业后同步侧栏项目，不依赖发送消息',
 	async (taskMode) => {
 		const tree = deferred<void>();

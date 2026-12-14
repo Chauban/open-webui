@@ -478,7 +478,6 @@ def _seed_user(session, user_id: str, name: str, email: str, education_role: str
             TeacherTaskAccess(
                 user_id=user_id,
                 from_scratch=True,
-                revise_draft=True,
                 revise_argument=True,
                 default_task_mode='from_scratch',
             )
@@ -4817,16 +4816,16 @@ def test_assignment_defaults_follow_instance_settings(education_client):
     res = client.get("/api/v1/teacher/assignment-defaults")
     assert res.status_code == 200, res.text
     assert res.json()['task_mode'] == 'from_scratch'
-    assert set(res.json()['allowed_task_modes']) == {'from_scratch', 'revise_draft', 'revise_argument'}
-    assert set(res.json()['teaching_configs']) == {'from_scratch', 'revise_draft', 'revise_argument'}
+    assert set(res.json()['allowed_task_modes']) == {'from_scratch', 'revise_argument'}
+    assert set(res.json()['teaching_configs']) == {'from_scratch', 'revise_argument'}
 
     revise_rubric = [{"label": "综述只写已有研究", "max_score": 40}, {"label": "出处与参考文献", "max_score": 60}]
     asyncio.run(
         Config.upsert(
             {
                 "education.default_coaching_style": "socratic",
-                "education.default_task_mode": "revise_draft",
-                "education.default_rubrics": {"from_scratch": [], "revise_draft": revise_rubric},
+                "education.default_task_mode": "revise_argument",
+                "education.default_rubrics": {"from_scratch": [], "revise_argument": revise_rubric},
             }
         )
     )
@@ -6464,7 +6463,7 @@ def test_research_export_is_admin_only_and_pseudonymized(education_client):
     assert text_rows[1]["answer_text"] != ""
 
 
-# --- 修订初稿作业(task_mode=revise_draft) -------------------------------------
+# --- 修订初稿作业(task_mode=revise_argument) -------------------------------------
 
 _DRAFT_TEXT = "　　" + "初稿第一段," * 30 + "\n\n  " + "初稿第二段。" * 20 + "  \n"
 _DRAFT_MD = ("初稿第一段," * 30) + "\n\n  " + ("初稿第二段。" * 20)
@@ -6478,36 +6477,81 @@ def finish_first_read(monkeypatch):
     return partial(complete_first_read, monkeypatch=monkeypatch)
 
 
-def _setup_revise_draft_assignment(client, teacher, student, **overrides):
+def _setup_revise_argument_assignment(client, teacher, student, **overrides):
+    from open_webui.models.models import ModelForm, Models
+
     UserContext.current_user = teacher
-    classroom = client.post("/api/v1/classrooms", json={"name": "Revise Class"}).json()[
-        "classroom"
-    ]
+    classroom = client.post("/api/v1/classrooms", json={"name": "Revise Class"}).json()["classroom"]
     UserContext.current_user = student
-    client.post(
-        "/api/v1/classrooms/join", json={"invite_code": classroom["invite_code"]}
-    )
+    assert client.post("/api/v1/classrooms/join", json={"invite_code": classroom["invite_code"]}).status_code == 200
     UserContext.current_user = teacher
-    create_res = client.post(
-        "/api/v1/assignments",
+    model_id = "isolated-model"
+    if not asyncio.run(Models.get_model_by_id(model_id)):
+        assert asyncio.run(
+            Models.insert_new_model(
+                ModelForm(
+                    id=model_id,
+                    name=model_id,
+                    params={},
+                    meta={"capabilities": {"reasoning": True}},
+                    access_grants=[{"principal_type": "user", "principal_id": "*", "permission": "read"}],
+                ),
+                teacher.id,
+            )
+        )
+    models = dict(getattr(client.app.state, "MODELS", None) or {})
+    models[model_id] = {
+        "id": model_id,
+        "info": {
+            "access_grants": [{"principal_type": "user", "principal_id": "*", "permission": "read"}],
+            "meta": {"capabilities": {"reasoning": True}},
+        },
+    }
+    client.app.state.MODELS = models
+    client.app.state.OPENAI_MODELS = getattr(client.app.state, "OPENAI_MODELS", None) or {}
+    asyncio.run(
+        Config.upsert({"education.teaching_models": {"model_ids": [model_id], "recommended_model_id": model_id}})
+    )
+    template = client.get("/api/v1/teacher/assignment-defaults").json()["teaching_configs"]["revise_argument"]
+    payload = {
+        "title": "Draft revision",
+        "description": "指定材料与本次题目",
+        "classroom_ids": [classroom["id"]],
+        "due_at": 2000000000,
+        "score_max": 100,
+        "rubric_schema": _rubric_schema(),
+        "task_mode": "revise_argument",
+        **overrides,
+    }
+    payload["task_mode"] = "revise_argument"
+    prep = client.post(
+        "/api/v1/teacher/teaching-preparations",
         json={
-            "title": "Literature Review",
-            "classroom_ids": [classroom["id"]],
-            "due_at": 2000000000,
-            "score_max": 100,
-            "rubric_schema": _rubric_schema(),
-            "task_mode": "revise_draft",
-            **overrides,
+            "payload": {
+                "assignment": payload,
+                "ai": {
+                    "prompt": template["prompt"],
+                    "model_id": model_id,
+                    "thinking": "medium",
+                    "template_version": template["version"],
+                },
+            }
         },
     )
-    assert create_res.status_code == 200, create_res.text
-    assignment = create_res.json()[0]
+    assert prep.status_code == 200, prep.text
+    prep = prep.json()
+    result = client.post(
+        f"/api/v1/teacher/teaching-preparations/{prep['id']}/publish",
+        json={"expected_revision": prep["revision"], "idempotency_key": "publish-" + prep["id"]},
+    )
+    assert result.status_code == 200, result.text
+    assignment = result.json()[0]
     UserContext.current_user = student
     workspace = client.get(f"/api/v1/assignments/{assignment['id']}/workspace").json()
     return assignment, workspace["writing_session"]["id"]
 
 
-def test_revise_draft_assignment_rejects_challenge(education_client):
+def test_revise_argument_assignment_rejects_challenge(education_client):
     client, teacher, _, student, _, _ = education_client
     UserContext.current_user = teacher
     classroom = client.post("/api/v1/classrooms", json={"name": "C"}).json()[
@@ -6519,7 +6563,7 @@ def test_revise_draft_assignment_rejects_challenge(education_client):
         "due_at": 2000000000,
         "score_max": 100,
         "rubric_schema": _rubric_schema(),
-        "task_mode": "revise_draft",
+        "task_mode": "revise_argument",
     }
     focus_key = _rubric_schema()["criteria"][0]["key"]
     for extra in (
@@ -6528,9 +6572,11 @@ def test_revise_draft_assignment_rejects_challenge(education_client):
     ):
         res = client.post("/api/v1/assignments", json={**base, **extra})
         assert res.status_code == 422, res.text
+    assert client.post("/api/v1/assignments", json=base).status_code == 409
 
-    assignment = client.post("/api/v1/assignments", json=base).json()[0]
-    assert assignment["task_mode"] == "revise_draft"
+    assignment, _ = _setup_revise_argument_assignment(client, teacher, student)
+    UserContext.current_user = teacher
+    assert assignment["task_mode"] == "revise_argument"
     assert assignment["challenge_enabled"] is False
     res = client.patch(
         f"/api/v1/assignments/{assignment['id']}",
@@ -6550,19 +6596,18 @@ def test_revise_draft_assignment_rejects_challenge(education_client):
     ).json()[0]
     assert scratch["task_mode"] == "from_scratch"
     res = client.patch(
-        f"/api/v1/assignments/{scratch['id']}", json={"task_mode": "revise_draft"}
+        f"/api/v1/assignments/{scratch['id']}", json={"task_mode": "revise_argument"}
     )
-    assert res.status_code == 400, res.text
+    assert res.status_code == 409, res.text
     res = client.patch(
         f"/api/v1/assignments/{scratch['id']}",
         json={
-            "task_mode": "revise_draft",
+            "task_mode": "revise_argument",
             "challenge_enabled": False,
             "challenge_focus_keys": [],
         },
     )
-    assert res.status_code == 200, res.text
-    assert res.json()["task_mode"] == "revise_draft"
+    assert res.status_code == 409, res.text
 
 
 @pytest.mark.parametrize(("settings", "text", "status"), [
@@ -6572,7 +6617,7 @@ def test_revise_draft_assignment_rejects_challenge(education_client):
 ])
 def test_assignment_minimum_draft_length(education_client, settings, text, status):
     client, teacher, _, student, _, _ = education_client
-    assignment, session_id = _setup_revise_draft_assignment(client, teacher, student, **settings)
+    assignment, session_id = _setup_revise_argument_assignment(client, teacher, student, **settings)
     assert assignment["draft_min_chars"] == settings.get("draft_min_chars", 0)
     result = client.post(f"/api/v1/writing-sessions/{session_id}/draft-baseline", json={"text": text})
     assert result.status_code == status, result.text
@@ -6580,7 +6625,7 @@ def test_assignment_minimum_draft_length(education_client, settings, text, statu
 
 def test_teacher_can_clear_existing_assignment_draft_minimum(education_client):
     client, teacher, _, student, _, _ = education_client
-    assignment, sid = _setup_revise_draft_assignment(client, teacher, student, draft_min_chars=50)
+    assignment, sid = _setup_revise_argument_assignment(client, teacher, student, draft_min_chars=50)
     UserContext.current_user = teacher
     url = f"/api/v1/assignments/{assignment['id']}"
     settings = {"expected_config_revision": assignment["config_revision"], "change_summary": "允许短稿"}
@@ -6592,9 +6637,9 @@ def test_teacher_can_clear_existing_assignment_draft_minimum(education_client):
     assert client.post(f"/api/v1/writing-sessions/{sid}/draft-baseline", json={"text": "字"}).status_code == 200
 
 
-def test_revise_draft_requires_baseline_before_editing_and_chat(education_client, finish_first_read):
+def test_revise_argument_requires_baseline_before_editing_and_chat(education_client, finish_first_read):
     client, teacher, _, student, _, SessionLocal = education_client
-    assignment, session_id = _setup_revise_draft_assignment(client, teacher, student)
+    assignment, session_id = _setup_revise_argument_assignment(client, teacher, student)
 
     blocked = [
         (
@@ -6675,7 +6720,7 @@ def test_revise_draft_requires_baseline_before_editing_and_chat(education_client
     assert res.status_code == 409, res.text
 
 
-def test_draft_baseline_only_for_revise_draft_assignments(education_client):
+def test_draft_baseline_only_for_revise_argument_assignments(education_client):
     client, teacher, _, student, _, _ = education_client
     assignment, session_id, _ = _setup_submitted_assignment(client, teacher, student)
     res = client.post(
@@ -6703,7 +6748,7 @@ def test_draft_baseline_only_for_revise_draft_assignments(education_client):
 
 def test_withdrawing_first_draft_clears_draft_process_and_chats(education_client, finish_first_read):
     client, teacher, _, student, _, SessionLocal = education_client
-    assignment, session_id = _setup_revise_draft_assignment(client, teacher, student)
+    assignment, session_id = _setup_revise_argument_assignment(client, teacher, student)
     url = f"/api/v1/writing-sessions/{session_id}/draft-baseline"
 
     # 还没交初稿,没有可撤回的
@@ -6758,7 +6803,7 @@ def test_withdrawing_first_draft_clears_draft_process_and_chats(education_client
 
 def test_revision_prompt_is_independent_of_rubric_and_generic_style(education_client):
     client, teacher, _, student, _, _ = education_client
-    assignment, session_id = _setup_revise_draft_assignment(client, teacher, student)
+    assignment, session_id = _setup_revise_argument_assignment(client, teacher, student)
     workspace = client.get(f"/api/v1/assignments/{assignment['id']}/workspace").json()
     prompt = workspace['project']['data']['system_prompt']
     assert assignment['teaching_config']['prompt'] in prompt
@@ -6768,7 +6813,7 @@ def test_revision_prompt_is_independent_of_rubric_and_generic_style(education_cl
 
 def test_writing_chat_context_carries_the_latest_text(education_client):
     client, teacher, _, student, _, SessionLocal = education_client
-    assignment, session_id = _setup_revise_draft_assignment(client, teacher, student)
+    assignment, session_id = _setup_revise_argument_assignment(client, teacher, student)
     res = client.post(
         f"/api/v1/writing-sessions/{session_id}/draft-baseline",
         json={"text": _DRAFT_TEXT},
@@ -6814,7 +6859,7 @@ def test_describe_text_changes_pairs_edited_paragraphs():
 
 def test_writing_chat_context_tells_whether_the_student_revised(education_client):
     client, teacher, _, student, _, SessionLocal = education_client
-    assignment, session_id = _setup_revise_draft_assignment(client, teacher, student)
+    assignment, session_id = _setup_revise_argument_assignment(client, teacher, student)
     res = client.post(
         f"/api/v1/writing-sessions/{session_id}/draft-baseline",
         json={"text": _DRAFT_TEXT},
@@ -6966,8 +7011,8 @@ def _start_first_read(client, session_id, model_id="test-model"):
     )
 
 
-def _revise_draft_with_baseline(client, teacher, student, **overrides):
-    assignment, session_id = _setup_revise_draft_assignment(
+def _revise_argument_with_baseline(client, teacher, student, **overrides):
+    assignment, session_id = _setup_revise_argument_assignment(
         client, teacher, student, **overrides
     )
     res = client.post(
@@ -7012,7 +7057,7 @@ _DEFERRED_PAYLOAD = {
 
 def test_coaching_styles_switch_drops_the_style_prompt(education_client, finish_first_read):
     client, teacher, _, student, _, SessionLocal = education_client
-    assignment, session_id = _revise_draft_with_baseline(
+    assignment, session_id = _revise_argument_with_baseline(
         client, teacher, student, coaching_style="socratic"
     )
     with SessionLocal() as db:
@@ -7035,18 +7080,25 @@ def test_coaching_styles_switch_drops_the_style_prompt(education_client, finish_
     )
     assert res.status_code == 200, res.text
     UserContext.current_user = teacher
-    coaching = client.get(
+    stats = client.get(
         f"/api/v1/teacher/submissions/{res.json()['submission_id']}"
-    ).json()["submission"]["stats_json"]["coaching"]
+    ).json()["submission"]["stats_json"]
+    coaching = stats["coaching"]
     assert coaching["style"] is None
     assert coaching["prompt"] == ""
-    assert coaching["task_prompt"] == task
+    assert coaching["task_prompt"] == ""
+    assert coaching["thinking"] is None
+    evidence = stats["teaching_evidence"]
+    revision, = evidence["revisions"]
+    call, = evidence["calls"]
+    assert call["revision_id"] == revision["id"]
+    assert revision["config"]["ai"]["prompt"] == task
 
 
-def test_revise_draft_always_records_ai_use(education_client, finish_first_read):
+def test_revise_argument_always_records_ai_use(education_client, finish_first_read):
     """修订初稿不问「用了 AI 吗」:首轮通读是平台发起的,客户端报什么都记为用了。"""
     client, teacher, _, student, _, _ = education_client
-    assignment, session_id = _setup_revise_draft_assignment(
+    assignment, session_id = _setup_revise_argument_assignment(
         client, teacher, student, reflection_questions=_reflection_questions()
     )
     client.post(
@@ -7080,9 +7132,9 @@ def _diff_sides(blocks):
     return old, new
 
 
-def test_revise_draft_analysis_starts_from_the_declared_draft(education_client, finish_first_read):
+def test_revise_argument_analysis_starts_from_the_declared_draft(education_client, finish_first_read):
     client, teacher, _, student, _, _ = education_client
-    assignment, session_id = _setup_revise_draft_assignment(client, teacher, student)
+    assignment, session_id = _setup_revise_argument_assignment(client, teacher, student)
     res = client.post(
         f"/api/v1/writing-sessions/{session_id}/draft-baseline",
         json={"text": _DRAFT_TEXT},
@@ -7219,7 +7271,7 @@ def _docx_bytes(paragraphs, table=None):
 
 def test_draft_file_is_parsed_into_text_without_freezing_baseline(education_client):
     client, teacher, _, student, _, SessionLocal = education_client
-    assignment, session_id = _setup_revise_draft_assignment(client, teacher, student)
+    assignment, session_id = _setup_revise_argument_assignment(client, teacher, student)
     url = f"/api/v1/writing-sessions/{session_id}/import/document"
     docx_type = (
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -7460,7 +7512,7 @@ def test_text_import_is_only_for_the_assignment_student_while_writable(education
 def test_draft_image_import_needs_an_admin_chosen_vision_model(education_client):
     client, teacher, _, student, _, _ = education_client
     client.app.state.MODELS = _VISION_MODELS
-    _, session_id = _setup_revise_draft_assignment(
+    _, session_id = _setup_revise_argument_assignment(
         client, teacher, student, image_reading_enabled=True, photo_transcription_enabled=True
     )
     url = f"/api/v1/writing-sessions/{session_id}/import/images"
@@ -7485,7 +7537,7 @@ def test_draft_images_are_transcribed_in_page_order_without_freezing_baseline(
     client, teacher, _, student, _, SessionLocal = education_client
     _set_image_model("vision-model")
     client.app.state.MODELS = _VISION_MODELS
-    _, session_id = _setup_revise_draft_assignment(
+    _, session_id = _setup_revise_argument_assignment(
         client, teacher, student, image_reading_enabled=True, photo_transcription_enabled=True
     )
     url = f"/api/v1/writing-sessions/{session_id}/import/images"
@@ -7536,7 +7588,7 @@ def test_draft_image_import_validates_files_and_model_failures(education_client)
     client, teacher, _, student, _, _ = education_client
     _set_image_model("vision-model")
     client.app.state.MODELS = _VISION_MODELS
-    _, session_id = _setup_revise_draft_assignment(
+    _, session_id = _setup_revise_argument_assignment(
         client, teacher, student, image_reading_enabled=True, photo_transcription_enabled=True
     )
     url = f"/api/v1/writing-sessions/{session_id}/import/images"
@@ -7627,7 +7679,7 @@ def test_revision_overview_and_first_read_distribution():
     assert is_same_as_draft("一句。\n\n二句。", "一句。\n二句。")
 
     assignment = SimpleNamespace(
-        task_mode="revise_draft",
+        task_mode="revise_argument",
         rubric_schema=SimpleNamespace(
             criteria=[SimpleNamespace(key="c1", label="出处"), SimpleNamespace(key="c2", label="分类")]
         ),
@@ -7688,7 +7740,9 @@ def test_admin_picks_step_models_in_education_settings(education_client):
     assert stored['photo_transcription'] == {'model': 'vision-model', 'thinking': 'low'}
     assert stored["reader_check"] == {"model": "reader-model", "thinking": "low"}
     views = {view["key"]: view for view in res.json()["EDUCATION_AI_STEP_VIEWS"]}
-    assert (views["reader_check"]["model_name"], views["reader_check"]["model_available"]) == ("Reader", True)
+    assert views["reader_check"]["model_id"] == "reader-model"
+    assert views["reader_check"]["model_name"] == "Reader（reader-model）"
+    assert views["reader_check"]["model_available"] is True
 
     # 选过的模型后来被删掉:管理员页标出不可用,保存别的设置不受影响
     del app.state.MODELS["reader-model"]
@@ -7868,7 +7922,7 @@ def test_image_import_reports_busy_after_retries(education_client):
     client, teacher, _, student, _, _ = education_client
     _set_image_model("vision-model")
     client.app.state.MODELS = _VISION_MODELS
-    _, session_id = _setup_revise_draft_assignment(
+    _, session_id = _setup_revise_argument_assignment(
         client, teacher, student, image_reading_enabled=True, photo_transcription_enabled=True
     )
 

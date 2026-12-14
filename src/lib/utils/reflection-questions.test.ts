@@ -31,14 +31,15 @@ describe('teacher reflection questions', () => {
 	});
 
 	// 修订初稿：改了什么/改在哪/为什么接受或拒绝建议，修改清单和初稿终稿对比里都有了。
-	test('literature reflection defaults are independent from the coaching process', () => {
-		const defaults = getDefaultReflectionQuestions(t, 'revise_draft');
+	test('draft revision defaults ask about the student judgement', () => {
+		const defaults = getDefaultReflectionQuestions(t, 'revise_argument');
 		expect(defaults.map((question) => question.prompt)).toEqual([
-			'你觉得这份文献综述还有哪里没写好？为什么？'
+			'请从最终稿中选一句，说明它怎样帮助读者从证据走向观点。你现在为什么认为这一步能够成立？也可以说明仍不能成立及你的疑问。',
+			'你还有哪一点拿不准，或者与 AI 的意见不同？希望老师重点看哪里？'
 		]);
 		expect(getReflectionQuestionsError(normalizeReflectionQuestions(defaults))).toBeNull();
 
-		const library = getRecommendedReflectionQuestions(t, 'revise_draft').map(
+		const library = getRecommendedReflectionQuestions(t, 'revise_argument').map(
 			(item) => item.question.prompt
 		);
 		for (const duplicate of [
@@ -60,16 +61,16 @@ describe('teacher reflection questions', () => {
 
 	test('switching task mode swaps untouched defaults and keeps edited questions', () => {
 		const scratch = cloneReflectionQuestions(getDefaultReflectionQuestions(t, 'from_scratch'));
-		const swapped = adaptDefaultReflectionQuestions(scratch, t, 'revise_draft');
+		const swapped = adaptDefaultReflectionQuestions(scratch, t, 'revise_argument');
 		expect(reflectionQuestionsFingerprint(swapped)).toBe(
-			reflectionQuestionsFingerprint(getDefaultReflectionQuestions(t, 'revise_draft'))
+			reflectionQuestionsFingerprint(getDefaultReflectionQuestions(t, 'revise_argument'))
 		);
 		expect(
 			reflectionQuestionsFingerprint(adaptDefaultReflectionQuestions(swapped, t, 'from_scratch'))
 		).toBe(reflectionQuestionsFingerprint(getDefaultReflectionQuestions(t, 'from_scratch')));
 
 		const edited = [...scratch.slice(1), question({ prompt: 'Teacher wrote this' })];
-		expect(adaptDefaultReflectionQuestions(edited, t, 'revise_draft')).toBe(edited);
+		expect(adaptDefaultReflectionQuestions(edited, t, 'revise_argument')).toBe(edited);
 	});
 
 	test('normalizing drops blank options and fields that do not fit the kind', () => {

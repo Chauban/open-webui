@@ -212,7 +212,7 @@ export const getTeacherClassroomAssignments = async (token: string, classroomId:
 
 export type CoachingStyle = 'socratic' | 'balanced' | 'hands_off';
 /** 作业形式:从零写作 / 修订初稿(学生先交课外写好的初稿,再和 AI 对话修改)。 */
-export type TaskMode = 'from_scratch' | 'revise_draft' | 'revise_argument';
+export type TaskMode = 'from_scratch' | 'revise_argument';
 
 /** 思考档位:model_default 不发档位,按模型自己的设定(含管理员保存在模型上的档位)。 */
 export type ThinkingSetting = 'model_default' | 'off' | 'low' | 'medium' | 'high';

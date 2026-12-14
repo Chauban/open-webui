@@ -337,7 +337,7 @@ def test_missing_route_rehydrates_catalog_with_current_user(routing, monkeypatch
         asyncio.run(openai.get_all_models.cache.clear())
 
 
-@pytest.mark.parametrize('mode', ['revise_argument', 'revise_draft'])
+@pytest.mark.parametrize('mode', ['revise_argument'])
 def test_reading_retry_progress_persists_without_duplicate_reading(education_client, monkeypatch, mode):
     from open_webui.models.education_types import RevisionReading
     from open_webui.services.education import revision_reading as readings

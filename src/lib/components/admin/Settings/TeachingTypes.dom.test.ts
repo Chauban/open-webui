@@ -26,7 +26,6 @@ test('管理员通过单个辅导提示词编辑和保存教学标准与反馈�
 	};
 	vi.mocked(getTeachingConfigs).mockResolvedValue({
 		from_scratch: config,
-		revise_draft: { ...config, task_mode: 'revise_draft' },
 		revise_argument: { ...config, task_mode: 'revise_argument' }
 	});
 	vi.mocked(saveTeachingConfig).mockImplementation(async (_token, draft) => ({

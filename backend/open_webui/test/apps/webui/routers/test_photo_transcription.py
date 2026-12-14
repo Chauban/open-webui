@@ -71,7 +71,7 @@ def upload(client, sid, purpose):
     )
 
 
-@pytest.mark.parametrize('mode', ['from_scratch', 'revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['from_scratch', 'revise_argument'])
 def test_photo_becomes_prose_without_reference_permission_and_freezes_original(
     education_client, monkeypatch,
     storage,
@@ -192,7 +192,7 @@ def test_upload_requires_explicit_valid_intent(education_client, storage):
     assert upload(client, sid, 'guess').status_code == 422
 
 
-@pytest.mark.parametrize('mode', ['revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['revise_argument'])
 @pytest.mark.parametrize('purpose', ['photo_to_text', 'reference'])
 def test_both_image_actions_work_after_baseline_without_replacing_it(education_client, storage, models, mode, purpose):
     client, teacher, _, student, _, factory = education_client
@@ -218,7 +218,7 @@ def test_both_image_actions_work_after_baseline_without_replacing_it(education_c
 
 def test_before_baseline_materials_must_be_confirmed_with_the_draft(education_client, storage):
     client, teacher, _, student, _, _ = education_client
-    _, sid, _ = setup(client, teacher, student, 'revise_draft')
+    _, sid, _ = setup(client, teacher, student, 'revise_argument')
     assert client.delete(f'/api/v1/writing-sessions/{sid}/draft-baseline').status_code == 200
     imported = upload(client, sid, 'reference').json()
     result = client.post(

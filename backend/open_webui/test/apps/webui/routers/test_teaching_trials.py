@@ -1215,7 +1215,7 @@ def test_initial_text_output_rejects_empty_or_incomplete_without_format_retry(
     assert len(env.calls) == 1
 
 
-@pytest.mark.parametrize('mode', ['from_scratch', 'revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['from_scratch', 'revise_argument'])
 def test_autosave_keeps_incomplete_form_private_until_publication(env, mode):
     data = payload(env, title='', prompt='', model='')
     data['assignment'].update(
@@ -1239,15 +1239,26 @@ def test_autosave_keeps_incomplete_form_private_until_publication(env, mode):
     assert env.client.get(f'/api/v1/teacher/teaching-preparations/{prep["id"]}').status_code == 404
 
 
-@pytest.mark.parametrize('mode', ['from_scratch', 'revise_draft'])
-def test_autosaved_other_task_modes_publish_once_without_argument_ai(env, mode):
+@pytest.mark.parametrize('field', ['prompt', 'model_id'])
+def test_revision_draft_requires_ai_settings_at_publication(env, field):
+    data = payload(env)
+    data['ai'][field] = ''
+    prep = prepare(env, data)
+    result = publish(env, prep)
+    assert result.status_code == 422, result.text
+    assert any(error['loc'][-2:] == ['ai', field] for error in result.json()['detail'])
+    with env.factory() as db:
+        assert db.query(Assignment).count() == db.query(AssignmentAiRevision).count() == 0
+
+
+def test_autosaved_from_scratch_publishes_once_without_argument_ai(env):
     data = payload(env, prompt='', model='')
-    data['assignment'].update(task_mode=mode, image_reading_enabled=True)
+    data['assignment'].update(task_mode='from_scratch', image_reading_enabled=True)
     prep = prepare(env, data)
     result = publish(env, prep)
     assert result.status_code == 200, result.text
     assignment = result.json()[0]
-    assert assignment['task_mode'] == mode
+    assert assignment['task_mode'] == 'from_scratch'
     assert assignment['image_reading_enabled'] is True
     assert assignment['current_ai_revision_id'] is None
     assert publish(env, prep).json()[0]['id'] == assignment['id']

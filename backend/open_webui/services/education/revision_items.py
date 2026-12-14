@@ -84,7 +84,9 @@ def build_first_read_distribution(
     回答的是「这个班普遍卡在哪一项、改了没有」,按人数算;每个学生只取最新一轮。
     没有任何一份带修改清单的提交就返回 None,看板不摆空区块。
     """
-    if assignment.task_mode != "revise_draft":
+    from open_webui.services.education.task_types import is_revision
+
+    if not is_revision(assignment.task_mode):
         return None
     latest: dict[str, object] = {}
     for submission in submissions:

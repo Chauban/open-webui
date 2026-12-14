@@ -80,7 +80,7 @@ def test_populated_upgrade_preserves_facts_authorizes_existing_types_and_keeps_r
                 ),
                 {'mode': 'revise_draft', 'payload': json.dumps(customized)},
             )
-        _run_migrations(url)
+        _run_migrations(url, 'e7bc13af8921')
         with engine.connect() as connection:
             rows = connection.execute(
                 text(
@@ -119,4 +119,61 @@ def test_populated_upgrade_preserves_facts_authorizes_existing_types_and_keeps_r
             assert access.default_task_mode == 'revise_draft'
             value = connection.execute(config.select().where(config.c.key == 'education.enable_return')).one().value
             assert value is False
+        _run_migrations(url)
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT count(*) FROM assignment WHERE task_mode = 'revise_draft'")).scalar() == 0
+            assert connection.execute(text("SELECT count(*) FROM submission WHERE id = 'submitted'")).scalar() == 0
+            assert connection.execute(text("SELECT count(*) FROM teaching_configuration WHERE task_mode = 'revise_draft'")).scalar() == 0
+            access = connection.execute(
+                text(
+                    "SELECT from_scratch, revise_argument, default_task_mode FROM teacher_task_access WHERE user_id = 'teacher-old'"
+                )
+            ).one()
+            assert bool(access.from_scratch) and not bool(access.revise_argument)
+            assert access.default_task_mode == 'from_scratch'
         engine.dispose()
+
+
+def test_remove_literature_type_preserves_other_preparations_and_permissions():
+    with migration_database_at('e7bc13af8921') as url:
+        engine = create_engine(url)
+        try:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        'INSERT INTO teacher_task_access '
+                        '(user_id, from_scratch, revise_draft, revise_argument, default_task_mode) '
+                        "VALUES ('only', FALSE, TRUE, FALSE, 'revise_draft'), "
+                        "('both', FALSE, TRUE, TRUE, 'revise_draft'), "
+                        "('keep', TRUE, TRUE, TRUE, 'revise_argument')"
+                    )
+                )
+                drafts = {
+                    'remove': {'assignment': {'task_mode': 'revise_draft'}},
+                    'revision': {'assignment': {'task_mode': 'revise_argument', 'title': 'revise draft'}},
+                    'scratch': {'assignment': {'task_mode': 'from_scratch'}, 'ai': {'prompt': 'revise_draft'}},
+                }
+                connection.execute(
+                    text(
+                        'INSERT INTO teaching_preparation (id, owner_id, revision, payload, created_at, updated_at) '
+                        "VALUES (:id, 'both', 1, :payload, 1, 1)"
+                    ),
+                    [{'id': key, 'payload': json.dumps(value)} for key, value in drafts.items()],
+                )
+            _run_migrations(url)
+            with engine.connect() as connection:
+                access = connection.execute(
+                    text('SELECT user_id, from_scratch, revise_argument, default_task_mode FROM teacher_task_access')
+                ).all()
+                assert {user: (bool(scratch), bool(revision), mode) for user, scratch, revision, mode in access} == {
+                    'only': (False, False, None),
+                    'both': (False, True, 'revise_argument'),
+                    'keep': (True, True, 'revise_argument'),
+                }
+                rows = connection.execute(text('SELECT id, payload FROM teaching_preparation'))
+                assert {key: json.loads(value) for key, value in rows} == {
+                    'revision': drafts['revision'],
+                    'scratch': drafts['scratch'],
+                }
+        finally:
+            engine.dispose()

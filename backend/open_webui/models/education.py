@@ -108,7 +108,7 @@ class Assignment(Base):
         ),
         CheckConstraint('challenge_rounds IN (2, 3)', name='assignment_challenge_rounds_check'),
         CheckConstraint(
-            "task_mode IN ('from_scratch', 'revise_draft', 'revise_argument')",
+            "task_mode IN ('from_scratch', 'revise_argument')",
             name='assignment_task_mode_check',
         ),
         CheckConstraint(

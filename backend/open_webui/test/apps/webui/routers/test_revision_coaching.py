@@ -182,11 +182,11 @@ def test_authorization_create_copy_switch_and_revoke_existing(education_client):
         == 200
     )
     assert (
-        client.patch(f'/api/v1/assignments/{assignment["id"]}', json={'task_mode': 'revise_draft'}).status_code == 403
+        client.patch(f'/api/v1/assignments/{assignment["id"]}', json={'task_mode': 'from_scratch'}).status_code == 403
     )
 
 
-@pytest.mark.parametrize('mode', ['revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['revise_argument'])
 @pytest.mark.parametrize('state', ['no_read', 'failed', 'unresolved', 'no_changes'])
 def test_revision_submission_requires_completed_first_read(education_client, monkeypatch, mode, state):
     client, teacher, _, student, _, factory = education_client
@@ -223,21 +223,29 @@ def test_cancelled_literature_first_read_releases_draft_for_retry(education_clie
     from types import SimpleNamespace
 
     client, teacher, _, student, _, factory = education_client
-    assignment, sid, _ = setup(client, teacher, student, mode='revise_draft')
+    assignment, sid, _ = setup(client, teacher, student, mode='revise_argument')
     model_stub(monkeypatch)
 
     async def cancelled(*args, **kwargs):
         raise asyncio.CancelledError()
 
-    monkeypatch.setattr(readings, 'call_step_model', cancelled)
+    monkeypatch.setattr('open_webui.services.education.teaching_runtime.execute', cancelled)
+    monkeypatch.setattr('open_webui.services.education.teaching_runtime.get_db_context', factory)
     with factory() as db:
         session = Education.get_writing_session_by_id(sid, db=db)
         current = Education.get_assignment_by_id(assignment['id'], db=db)
         with pytest.raises(asyncio.CancelledError):
-            asyncio.run(readings.read_revision(
-                SimpleNamespace(state=SimpleNamespace()), student, session, current,
-                readings.ReadingRequest(purpose='first_read'), db, [],
-            ))
+            asyncio.run(
+                readings.read_revision(
+                    SimpleNamespace(app=client.app, state=SimpleNamespace()),
+                    student,
+                    session,
+                    current,
+                    readings.ReadingRequest(purpose='first_read'),
+                    db,
+                    [],
+                )
+            )
     records = client.get(f'/api/v1/writing-sessions/{sid}/readings').json()
     assert [(row['status'], row['source_text']) for row in records] == [('failed', DRAFT)]
     assert submit(client, assignment, sid).status_code == 409
@@ -291,7 +299,7 @@ def test_reading_is_idempotent_and_revision_uses_saved_text(education_client, mo
     assert client.get(url).json()[0]['source_text'] == DRAFT
 
 
-@pytest.mark.parametrize('mode', ['revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['revise_argument'])
 @pytest.mark.parametrize('continuous', [True, False])
 def test_editable_prompt_controls_reading_without_hidden_teaching_rules(education_client, monkeypatch, mode, continuous):
     client, teacher, _, student, _, factory = education_client
@@ -447,7 +455,7 @@ def test_provider_boundary_bypasses_model_system_only_for_revision(monkeypatch, 
 
 def test_late_reading_does_not_change_frozen_submission(education_client, monkeypatch):
     client, teacher, _, student, _, factory = education_client
-    assignment, sid, _ = setup(client, teacher, student, mode='revise_draft')
+    assignment, sid, _ = setup(client, teacher, student, mode='revise_argument')
     complete_first_read(client, sid, monkeypatch)
     started, finish = Event(), Event()
     original = readings.call_step_model
@@ -531,7 +539,7 @@ def test_changed_reflection_requires_version_and_preserves_old_snapshot(educatio
         assert evidence.evidence_json.reflection.reflection.items[0].prompt == question['prompt']
 
 
-@pytest.mark.parametrize('mode', ['revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['revise_argument'])
 def test_return_feedback_is_preserved_but_excluded_from_ai_context(education_client, monkeypatch, mode):
     client, teacher, _, student, _, factory = education_client
     assignment, sid, _ = setup(client, teacher, student, mode=mode, scoring='total')
