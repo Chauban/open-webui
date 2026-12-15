@@ -6,23 +6,13 @@
 	import { teachingApi } from '$lib/apis/education/teaching';
 	import { workspaceBackground } from '$lib/utils/workspace-background';
 	let teachingSummary = null;
-	let teachingNotice = '';
-	const acceptTeachingSummary = (next) => {
-		if (disposed) return;
-		const seenKey = `teaching-version:${$user?.id}:${writingSession.id}`;
-		const previous = teachingSummary?.revision ?? Number(sessionStorage.getItem(seenKey) || '1');
-		if (next && next.revision > previous)
-			teachingNotice = '老师更新了 AI 辅导方式，接下来的交流将使用新设置。已有内容保留。';
-		if (next) sessionStorage.setItem(seenKey, String(next.revision));
-		teachingSummary = next;
-	};
 	async function refreshTeachingSummary() {
 		if (assignment?.task_mode !== 'revise_argument' || !writingSession?.id) return;
 		const sessionId = writingSession.id;
 		const generation = loadGeneration;
 		const next = await teachingApi<any>(`/writing-sessions/${writingSession.id}/teaching-summary`);
 		if (!disposed && generation === loadGeneration && sessionId === writingSession.id)
-			acceptTeachingSummary(next);
+			teachingSummary = next;
 	}
 	import {
 		reflectionAnswerSignature,
@@ -1185,7 +1175,7 @@
 			readings = initial.readings;
 			pendingDraft = initial.pending_draft;
 			challengeDetail = initial.challenge;
-			acceptTeachingSummary(initial.teaching_summary);
+			teachingSummary = initial.teaching_summary;
 			preparingReading =
 				startFirstRead &&
 				isAssignment &&
@@ -1378,10 +1368,6 @@
 						>{/if}
 				</p>
 			{/if}
-			{#if teachingNotice}<p role="status" class="px-4 py-2 text-sm text-amber-700">
-					{$i18n.t(teachingNotice)}
-					{teachingSummary?.change_summary}
-				</p>{/if}
 			{#if showThinkingSwitch}
 				<ThinkingSwitch bind:on={thinkingOn} alwaysOn={thinkingAlwaysOn} />
 			{/if}

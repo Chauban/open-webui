@@ -9,16 +9,9 @@ export const TASK_TYPES = [
 		readerCheck: true
 	},
 	{
-		key: 'revise_draft',
-		title: '修订初稿（文献综述）',
-		hint: '文献综述初稿须完成 AI 初读后提交，学生可按需讨论和修改。',
-		requiresBaseline: true,
-		readerCheck: false
-	},
-	{
 		key: 'revise_argument',
-		title: '修订初稿（段落论证）',
-		hint: '论证初稿须完成 AI 初读后提交，学生可围绕观点、理由、证据与回应讨论。',
+		title: '初稿修订',
+		hint: '先确认初稿，完成 AI 初读后再讨论和修改。',
 		requiresBaseline: true,
 		readerCheck: false
 	}

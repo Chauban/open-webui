@@ -196,7 +196,7 @@ export const applyTeachingDefaults = (
 ): AssignmentDraft => ({
 	...draft,
 	taskMode: config.task_mode,
-	description: config.default_description,
+	description: config.default_description || draft.description,
 	scoringMode: config.scoring_mode,
 	scoreMax: String(config.score_max),
 	rubricCriteria: config.rubric_schema.criteria.map((c) => ({

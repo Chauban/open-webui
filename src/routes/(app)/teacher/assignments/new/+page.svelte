@@ -21,15 +21,14 @@
 	import TeacherPageShell from '$lib/components/education/TeacherPageShell.svelte';
 	import AssignmentForm from '$lib/components/education/AssignmentForm.svelte';
 	import TeachingPreparationPanel from '$lib/components/education/TeachingPreparationPanel.svelte';
+	import { RW_CANVAS_BG } from '$lib/components/education/authoring-styles';
 	import { assignmentFromPreparation, type Preparation } from '$lib/apis/education/teaching';
 	import { loadDraft, type DraftBackup } from '$lib/utils/preparation-autosave';
 	import { user } from '$lib/stores';
-	import EduButton from '$lib/components/education/EduButton.svelte';
 	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
 	import {
 		adaptDefaultReflectionQuestions,
-		cloneReflectionQuestions,
-		getDefaultReflectionQuestions
+		cloneReflectionQuestions
 	} from '$lib/utils/reflection-questions';
 	import {
 		applyTeachingDefaults,
@@ -54,7 +53,6 @@
 	let selectedClassroomIds = new Set<string>();
 	let reflectionQuestionSets: ReflectionQuestionSet[] = [];
 	let reflectionNotice = '';
-	// 默认维度走词条，教师看到的是母语名称；key 只是后端字段名，教师不填。
 	let draft: AssignmentDraft = {
 		photoTranscriptionEnabled: false,
 		imageReadingEnabled: false,
@@ -72,9 +70,7 @@
 		rubricCriteria: getDefaultRubricCriteria(undefined, 'from_scratch', t),
 		...draftThinkingFrom(null)
 	};
-	// 管理员对辅导对话思考档位的下放方式;仅管理员时表单不显示思考设置。
 	let thinkingPolicy: { control: ThinkingControl; default: ThinkingSetting } | null = null;
-	// 管理员按作业形式设的默认评分维度;切换作业形式时,维度还是原形式的默认、没动过就跟着换。
 	let rubricDefaults: DefaultRubrics = {};
 	let loading = true;
 	let initialPreparation: Preparation | null = null;
@@ -82,9 +78,11 @@
 	let preparationReady = false;
 	let loadError = '';
 
+	let formRef: AssignmentForm | undefined;
+	let sections: Array<{ id: string; label: string; complete?: boolean }> = [];
+
 	onMount(async () => {
 		try {
-			// 以往题组读不出来不该挡住建作业，退回默认题即可。
 			const [teacherClassrooms, questionSets, assignmentDefaults] = await Promise.all([
 				getTeacherClassrooms(localStorage.token),
 				getTeacherReflectionQuestionSets(localStorage.token).catch((error) => {
@@ -94,7 +92,6 @@
 				getTeacherAssignmentDefaults(localStorage.token)
 			]);
 			classrooms = teacherClassrooms;
-			// 档位和作业形式的初始值由管理员按实例设定；复制作业时下面会改用源作业的设置。
 			allowedTaskModes = assignmentDefaults.allowed_task_modes;
 			teachingConfigs = assignmentDefaults.teaching_configs;
 			photoTranscriptionModel = assignmentDefaults.photo_transcription_model;
@@ -108,8 +105,6 @@
 			const params = get(page).url.searchParams;
 			const presetClassroomId = params.get('classroomId');
 			const duplicateFromId = params.get('from');
-			// 分析页上「以此为下次的质疑焦点」带过来的。放在复制之后覆盖，
-			// 因为焦点只有配着同一套评分维度才说得通。
 			const presetChallengeFocus = params.get('challengeFocus');
 
 			if (duplicateFromId && !params.has('preparation')) {
@@ -153,7 +148,6 @@
 			}
 
 			if (presetChallengeFocus && allowedTaskModes.includes('from_scratch')) {
-				// 质疑式读者只有从零写作才有；实例默认是修订初稿时也要切回来，焦点才不会被丢掉。
 				if (draft.taskMode !== 'from_scratch' && !duplicateFromId) {
 					draft.rubricCriteria = getDefaultRubricCriteria(rubricDefaults, 'from_scratch', t);
 					draft.scoreMax = rubricTotal(draft.rubricCriteria);
@@ -199,52 +193,53 @@
 </script>
 
 <TeacherPageShell
-	width="5xl"
+	width="6xl"
 	crumbs={[{ label: $i18n.t('Assignments'), href: '/teacher/assignments' }]}
 	title={$i18n.t('Create Assignment')}
 >
-	<div class="mx-auto max-w-5xl px-4 py-6">
-		{#if loadError}
-			<EduStateCard tone="error">{loadError}</EduStateCard>
-		{:else if loading}
-			<EduStateCard>{$i18n.t('Loading classrooms...')}</EduStateCard>
-		{:else if !allowedTaskModes.length}
-			<EduStateCard>{$i18n.t('请联系管理员开通可布置的作业类型。')}</EduStateCard>
-		{:else}
-			<fieldset disabled={!preparationReady} class="min-w-0">
-				<AssignmentForm
-					{photoTranscriptionModel}
-					{imageParsingModel}
-					{allowedTaskModes}
-					{teachingConfigs}
+	<div class="min-h-full {RW_CANVAS_BG}">
+		<div class="mx-auto max-w-6xl px-4 py-5">
+			{#if loadError}
+				<EduStateCard tone="error">{loadError}</EduStateCard>
+			{:else if loading}
+				<EduStateCard>{$i18n.t('Loading classrooms...')}</EduStateCard>
+			{:else if !allowedTaskModes.length}
+				<EduStateCard>{$i18n.t('请联系管理员开通可布置的作业类型。')}</EduStateCard>
+			{:else}
+				<TeachingPreparationPanel
+					bind:ready={preparationReady}
 					bind:draft
 					bind:selectedClassroomIds
-					multiClassroom
-					{classrooms}
-					{reflectionQuestionSets}
-					{reflectionNotice}
+					template={teachingConfigs[draft.taskMode]!}
+					{initialPreparation}
+					{initialBackup}
 					{thinkingPolicy}
+					{sections}
+					onNavigateSection={(id) => formRef?.openSection(id)}
+					backHref="/teacher/assignments"
 				>
-					<svelte:fragment slot="footer">
-						<TeachingPreparationPanel
-							bind:ready={preparationReady}
-							bind:draft
-							bind:selectedClassroomIds
-							template={teachingConfigs[draft.taskMode]!}
-							{initialPreparation}
-							{initialBackup}
-							{thinkingPolicy}
-						/>
-						<div
-							class="sticky bottom-0 flex justify-end gap-2 border-t border-gray-100 bg-white/90 py-3 backdrop-blur dark:border-gray-850 dark:bg-gray-900/90"
-						>
-							<EduButton on:click={() => goto('/teacher/assignments')}
-								>{$i18n.t('返回作业列表')}</EduButton
-							>
-						</div>
+					<svelte:fragment slot="form">
+						<fieldset disabled={!preparationReady} class="min-w-0">
+							<AssignmentForm
+								bind:this={formRef}
+								bind:sections
+								embedded
+								{photoTranscriptionModel}
+								{imageParsingModel}
+								{allowedTaskModes}
+								{teachingConfigs}
+								bind:draft
+								bind:selectedClassroomIds
+								multiClassroom
+								{classrooms}
+								{reflectionQuestionSets}
+								{reflectionNotice}
+								{thinkingPolicy}
+							/>
+						</fieldset>
 					</svelte:fragment>
-				</AssignmentForm>
-			</fieldset>
-		{/if}
+				</TeachingPreparationPanel>
+			{/if}
+		</div>
 	</div>
 </TeacherPageShell>

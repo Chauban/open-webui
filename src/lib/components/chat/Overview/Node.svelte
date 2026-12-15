@@ -57,7 +57,7 @@
 				<div class="ml-2 flex-1 min-w-0">
 					<div class=" flex justify-between items-center">
 						<div class="text-xs text-black dark:text-white font-normal line-clamp-1">
-							{data?.model?.name ?? data?.message?.model ?? 'Assistant'}
+							{data?.model?.display_name ?? data?.model?.name ?? data?.message?.modelName ?? 'Assistant'}
 						</div>
 
 						<button

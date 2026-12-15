@@ -168,7 +168,7 @@ from open_webui.services.education.ai_steps import (
     ImageParsingModelView,
     ModelParamsNotAllowed,
     StepView,
-    available_models,
+    staff_step_models,
     describe_steps,
     describe_image_parsing_model,
     ensure_model_params_allowed,
@@ -1457,7 +1457,7 @@ async def get_teacher_assignment_ai_settings(
 ):
     policy = await get_ai_step_policy()
     coaching = resolve_coaching_thinking(policy, assignment.model_params)
-    models = await available_models(request, user)
+    models = await staff_step_models(request, user)
     steps = describe_steps(policy, models, coaching)
     if assignment.task_mode == 'revise_argument':
         from open_webui.services.education.teaching_runtime import assignment_config, model_policy

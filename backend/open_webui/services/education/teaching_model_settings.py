@@ -81,7 +81,7 @@ def _apply(admin_id, expected, policy, replacements, bindings, db):
         assignment = db.get(Assignment, item['id'])
         previous = db.get(AssignmentAiRevision, item['revision_id'])
         binding = bindings[target]
-        summary = f'教学模型调整：{source} → {target}'
+        summary = '教学模型已调整'
         config = {
             **previous.config,
             'ai': {**previous.config['ai'], 'model_id': target},

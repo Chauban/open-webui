@@ -34,7 +34,7 @@ class WorkInput(StrictModel):
 
 
 class OpenWorkbench(StrictModel):
-    trial_id: str
+    trial_id: str | None = None
     preparation_id: str
 
 
@@ -59,6 +59,24 @@ class RunComparison(StrictModel):
 class SavePlan(StrictModel):
     trial_id: str
     name: str = Field(min_length=1, max_length=200)
+
+    @model_validator(mode='after')
+    def nonempty_name(self):
+        if not self.name.strip():
+            raise ValueError('Plan name is required')
+        self.name = self.name.strip()
+        return self
+
+
+class RenamePlan(StrictModel):
+    name: str = Field(min_length=1, max_length=200)
+
+    @model_validator(mode='after')
+    def nonempty_name(self):
+        if not self.name.strip():
+            raise ValueError('Plan name is required')
+        self.name = self.name.strip()
+        return self
 
 
 class AdoptPlan(StrictModel):

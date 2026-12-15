@@ -28,10 +28,15 @@
 	import TeachingPreparationPanel from '$lib/components/education/TeachingPreparationPanel.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
+	import {
+		RW_BTN_PRIMARY,
+		RW_BTN_SECONDARY,
+		RW_CANVAS_BG,
+		RW_PAPER_SHEET
+	} from '$lib/components/education/authoring-styles';
 	import { taskTypeLabel } from '$lib/utils/task-types';
 	import { THINKING_SETTING_TEXT } from '$lib/utils/ai-steps';
 	import EduButton from '$lib/components/education/EduButton.svelte';
-	import EduCard from '$lib/components/education/EduCard.svelte';
 	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
 	import { assignmentTabs } from '$lib/components/education/teacher-nav';
 	import {
@@ -88,7 +93,6 @@
 	let saveError = '';
 	let showDeleteConfirm = false;
 	let thinkingPolicy: { control: ThinkingControl; default: ThinkingSetting } | null = null;
-	// 保存后让 AI 设置卡重新读取生效值。
 	let aiSummaryVersion = 0;
 
 	$: hasSubmissions = (item?.submission_count ?? 0) > 0;
@@ -156,8 +160,6 @@
 			toast.error(error);
 			return;
 		}
-		// The picker displays minutes. Editing another field must not round away
-		// seconds from an existing deadline created through the API.
 		if (draft.dueAt === toLocalDateTimeInput(item.assignment.due_at)) {
 			payload.due_at = item.assignment.due_at;
 		}
@@ -187,20 +189,32 @@
 			model_params: 'AI Coaching',
 			classroom_id: 'Classroom'
 		};
-		const describe = (key: string, value: any) => {
+		const describe = (key: string, value: unknown) => {
 			if (value == null || value === '') return t('无');
-			if (key === 'due_at') return new Date(value * 1000).toLocaleString();
-			if (key === 'task_mode') return t(taskTypeLabel(value));
+			if (key === 'due_at') return new Date(Number(value) * 1000).toLocaleString();
+			if (key === 'task_mode')
+				return t(taskTypeLabel(value as import('$lib/apis/education').TaskMode));
 			if (key === 'coaching_style')
-				return t({ socratic: 'Socratic', balanced: 'Balanced', hands_off: 'Hands-off' }[value]);
+				return t(
+					(
+						{ socratic: 'Socratic', balanced: 'Balanced', hands_off: 'Hands-off' } as Record<
+							string,
+							string
+						>
+					)[String(value)] ?? String(value)
+				);
 			if (key === 'classroom_id')
-				return classrooms.find((item) => item.classroom.id === value)?.classroom.name ?? value;
+				return classrooms.find((c) => c.classroom.id === value)?.classroom.name ?? String(value);
 			if (key === 'scoring_mode') return t(value === 'total' ? '仅总分与总评' : '按维度评分');
 			if (key === 'rubric_schema')
-				return value.criteria.map((c) => `${c.label} · ${c.max_score}`).join('\n') || t('无');
+				return (
+					((value as { criteria?: Array<{ label: string; max_score: number }> })?.criteria ?? [])
+						.map((c) => `${c.label} · ${c.max_score}`)
+						.join('\n') || t('无')
+				);
 			if (key === 'reflection_questions')
 				return (
-					value
+					(value as Array<{ prompt: string; required: boolean; options: string[] }>)
 						.map(
 							(q) =>
 								`${q.prompt} (${t(q.required ? 'Required' : 'Optional')})${q.options.length ? '\n' + q.options.join(' / ') : ''}`
@@ -209,11 +223,16 @@
 				);
 			if (typeof value === 'boolean') return t(value ? 'On' : 'Off');
 			if (key === 'challenge_focus_keys')
-				return value
+				return (value as string[])
 					.map((id) => draft.rubricCriteria.find((c) => c.key === id)?.label ?? id)
 					.join(' / ');
-			if (key === 'model_params')
-				return `${t(THINKING_SETTING_TEXT[value.thinking ?? 'model_default'])} · ${t(value.students_choose_thinking ? 'Students may turn thinking off' : 'Admin only')}`;
+			if (key === 'model_params') {
+				const params = value as {
+					thinking?: keyof typeof THINKING_SETTING_TEXT;
+					students_choose_thinking?: boolean;
+				};
+				return `${t(THINKING_SETTING_TEXT[params.thinking ?? 'model_default'])} · ${t(params.students_choose_thinking ? 'Students may turn thinking off' : 'Admin only')}`;
+			}
 			return String(value);
 		};
 		changePreview = Object.keys(labels)
@@ -294,96 +313,131 @@
 	title={item?.assignment?.title ?? ''}
 	tabs={assignmentTabs(assignmentId)}
 >
-	<div class="mx-auto max-w-6xl px-4 py-6">
-		{#if loading}
-			<EduStateCard>{$i18n.t('Loading assignment...')}</EduStateCard>
-		{:else if loadError}
-			<EduStateCard tone="error">{loadError}</EduStateCard>
-		{:else if draft}
-			{#if draft.taskMode !== 'revise_argument'}{#key aiSummaryVersion}
-					<AssignmentAiSummary {assignmentId} />
-				{/key}{/if}
-			<div class="mb-4 grid gap-2 text-sm">
-				<p class="rounded-xl bg-sky-50 p-3 text-sky-800 dark:bg-sky-950/40 dark:text-sky-200">
-					{$i18n.t('修改作业设置需填写修改说明；隐藏和恢复显示除外。')}
-				</p>
-				{#if item.assignment.change_summary}
-					<p class="text-gray-500 whitespace-pre-wrap break-words">
-						{$i18n.t('最近修改说明')}：{item.assignment.change_summary}
-					</p>
+	<div class="min-h-full {RW_CANVAS_BG}">
+		<div class="mx-auto max-w-6xl space-y-5 px-4 py-5">
+			{#if loading}
+				<EduStateCard>{$i18n.t('Loading assignment...')}</EduStateCard>
+			{:else if loadError}
+				<EduStateCard tone="error">{loadError}</EduStateCard>
+			{:else if draft}
+				{#if draft.taskMode !== 'revise_argument'}
+					{#key aiSummaryVersion}
+						<AssignmentAiSummary {assignmentId} />
+					{/key}
 				{/if}
-				{#if !item.task_mode_locked && draft.taskMode !== 'revise_argument'}<label
-						><input type="checkbox" bind:checked={adoptLatest} />
-						{$i18n.t('采用该类型最新教学配置')}</label
-					>{/if}
-			</div>
-			<AssignmentForm
-				{photoTranscriptionModel}
-				{imageParsingModel}
-				{allowedTaskModes}
-				{teachingConfigs}
-				teachingSnapshot={item.assignment.teaching_config}
-				bind:draft
-				bind:classroomId
-				{classrooms}
-				{hasSubmissions}
-				taskModeLocked={item?.task_mode_locked ?? false}
-				{reflectionQuestionSets}
-				currentAssignmentId={assignmentId}
-				{thinkingPolicy}
-			>
-				<svelte:fragment slot="footer">
-					<div
-						class="sticky bottom-0 z-10 flex justify-end border-t border-gray-100 bg-white/90 py-3 backdrop-blur dark:border-gray-850 dark:bg-gray-900/90"
-					>
-						<EduButton variant="primary" disabled={saving} on:click={save}>
-							{saving ? $i18n.t('Saving...') : $i18n.t('Save Changes')}
-						</EduButton>
-					</div>
 
-					{#if draft.taskMode === 'revise_argument'}<TeachingPreparationPanel
-							bind:draft
-							assignment={item.assignment}
-							template={teachingConfigs.revise_argument}
-						/>{/if}
-					<EduCard>
-						<div class="flex flex-wrap items-center justify-between gap-3">
-							<div>
-								<h2 class="text-base font-semibold">
-									{$i18n.t(item.assignment.hidden ? 'Hidden Assignment' : 'Assignment Visibility')}
-								</h2>
-								<p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-									{$i18n.t(
-										'Hidden assignments are unavailable to students. Writing and submissions are preserved, and you can show the assignment again.'
-									)}
-								</p>
-							</div>
-							<EduButton disabled={changingVisibility} on:click={toggleVisibility}
-								>{$i18n.t(
-									item.assignment.hidden ? 'Show Assignment' : 'Hide Assignment'
-								)}</EduButton
+				<AssignmentForm
+					{photoTranscriptionModel}
+					{imageParsingModel}
+					{allowedTaskModes}
+					{teachingConfigs}
+					teachingSnapshot={item.assignment.teaching_config}
+					bind:draft
+					bind:classroomId
+					{classrooms}
+					{hasSubmissions}
+					taskModeLocked={item?.task_mode_locked ?? false}
+					{reflectionQuestionSets}
+					currentAssignmentId={assignmentId}
+					{thinkingPolicy}
+				>
+					<svelte:fragment slot="rail">
+						<div class="{RW_PAPER_SHEET} space-y-3 p-4">
+							<p
+								class="rounded-lg bg-sky-50 px-3 py-2 text-xs leading-relaxed text-sky-800 dark:bg-sky-950/40 dark:text-sky-200"
 							>
+								{$i18n.t('修改作业设置需填写修改说明；隐藏和恢复显示除外。')}
+							</p>
+							{#if item.assignment.change_summary}
+								<p
+									class="whitespace-pre-wrap break-words text-xs text-[#647084] dark:text-gray-400"
+								>
+									{$i18n.t('最近修改说明')}：{item.assignment.change_summary}
+								</p>
+							{/if}
+							{#if !item.task_mode_locked && draft.taskMode !== 'revise_argument'}
+								<label
+									class="flex cursor-pointer items-center gap-2 text-xs text-[#253448] dark:text-gray-200"
+								>
+									<input
+										type="checkbox"
+										class="h-4 w-4 rounded accent-[#20406A]"
+										bind:checked={adoptLatest}
+									/>
+									<span>{$i18n.t('采用该类型最新教学配置')}</span>
+								</label>
+							{/if}
+							<button
+								type="button"
+								class="{RW_BTN_PRIMARY} w-full"
+								disabled={saving}
+								on:click={save}
+							>
+								{saving ? $i18n.t('Saving...') : $i18n.t('Save Changes')}
+							</button>
 						</div>
-					</EduCard>
-					<EduCard class="border-red-200 dark:border-red-900/60">
-						<h2 class="text-base font-semibold text-red-700 dark:text-red-400">
-							{$i18n.t('Danger Zone')}
-						</h2>
-						<div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-							<div>
-								<div class="text-sm font-medium">{$i18n.t('Delete Assignment')}</div>
-								<div class="text-xs text-gray-500 dark:text-gray-400">
-									{$i18n.t('Only assignments without any student activity can be deleted.')}
+					</svelte:fragment>
+
+					<svelte:fragment slot="footer">
+						{#if draft.taskMode === 'revise_argument'}
+							<TeachingPreparationPanel
+								bind:draft
+								assignment={item.assignment}
+								template={teachingConfigs.revise_argument}
+							/>
+						{/if}
+
+						<div class="grid gap-4 md:grid-cols-2">
+							<div class="{RW_PAPER_SHEET} flex flex-col justify-between gap-3 p-4">
+								<div>
+									<h2 class="text-sm font-semibold text-[#253448] dark:text-gray-100">
+										{$i18n.t(
+											item.assignment.hidden ? 'Hidden Assignment' : 'Assignment Visibility'
+										)}
+									</h2>
+									<p class="mt-1 text-xs leading-relaxed text-[#647084] dark:text-gray-400">
+										{$i18n.t(
+											'Hidden assignments are unavailable to students. Writing and submissions are preserved, and you can show the assignment again.'
+										)}
+									</p>
+								</div>
+								<div class="flex justify-end">
+									<button
+										type="button"
+										class={RW_BTN_SECONDARY}
+										disabled={changingVisibility}
+										on:click={toggleVisibility}
+									>
+										{$i18n.t(item.assignment.hidden ? 'Show Assignment' : 'Hide Assignment')}
+									</button>
 								</div>
 							</div>
-							<EduButton variant="danger" on:click={() => (showDeleteConfirm = true)}>
-								{$i18n.t('Delete')}
-							</EduButton>
+
+							<div
+								class="flex flex-col justify-between gap-3 rounded-xl border border-red-200 bg-white p-4 shadow-[0_1px_2px_rgba(21,49,78,0.04)] dark:border-red-900/60 dark:bg-gray-900"
+							>
+								<div>
+									<h2 class="text-sm font-semibold text-red-700 dark:text-red-400">
+										{$i18n.t('Danger Zone')}
+									</h2>
+									<div class="mt-1 text-xs font-medium text-[#253448] dark:text-gray-200">
+										{$i18n.t('Delete Assignment')}
+									</div>
+									<div class="mt-0.5 text-xs text-[#647084] dark:text-gray-400">
+										{$i18n.t('Only assignments without any student activity can be deleted.')}
+									</div>
+								</div>
+								<div class="flex justify-end">
+									<EduButton variant="danger" size="sm" on:click={() => (showDeleteConfirm = true)}>
+										{$i18n.t('Delete')}
+									</EduButton>
+								</div>
+							</div>
 						</div>
-					</EduCard>
-				</svelte:fragment>
-			</AssignmentForm>
-		{/if}
+					</svelte:fragment>
+				</AssignmentForm>
+			{/if}
+		</div>
 	</div>
 
 	<Modal size="lg" bind:show={showSaveConfirm} title={$i18n.t('请核对本次修改')} busy={saving}>

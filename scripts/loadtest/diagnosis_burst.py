@@ -97,7 +97,7 @@ async def main():
         token = signin.json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
         config = (await client.get(f"{args.base}/api/v1/configs/education", headers=headers)).json()
-        task_prompt = config["EDUCATION_TASK_PROMPTS"]["revise_draft"]
+        task_prompt = config["EDUCATION_TASK_PROMPTS"]["revise_argument"]
         messages = build_diagnosis_messages(task_prompt, CRITERIA, DRAFT)
 
         started = time.monotonic()

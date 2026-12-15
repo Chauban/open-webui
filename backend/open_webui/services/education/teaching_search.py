@@ -130,7 +130,7 @@ async def available():
 
 async def ensure_available():
     if not await available():
-        raise HTTPException(409, '请管理员先配置并开启段落论证资料搜索。')
+        raise HTTPException(409, '请管理员先配置并开启初稿修订资料搜索。')
 
 
 async def post_tool(client, key, operation, body):

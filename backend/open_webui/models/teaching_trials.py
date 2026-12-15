@@ -158,6 +158,8 @@ class TrialAction(StrictModel):
 class AdoptTrial(StrictModel):
     expected_revision: int = Field(gt=0)
     trial_id: str
+    include_task: bool = False
+    idempotency_key: str = Field(min_length=8, max_length=128)
 
 
 class AdoptRevision(StrictModel):

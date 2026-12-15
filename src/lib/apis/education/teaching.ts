@@ -25,6 +25,7 @@ export type Trial = {
 	id: string;
 	preparation_id: string;
 	sequence: number;
+	created_at?: number;
 	config: { ai: AiCandidate; title: string; description: string };
 	state: {
 		baseline: string | null;
@@ -44,11 +45,68 @@ export type Trial = {
 	}[];
 };
 
+export type TrialModelOption = {
+	id: string;
+	name: string;
+	capabilities: { reasoning?: boolean; vision?: boolean; [key: string]: unknown };
+	thinking_support: { can_turn_off?: boolean; graded?: boolean; [key: string]: unknown };
+};
+
+export type WorkbenchInput = {
+	comparison_mode: 'models' | 'prompts';
+	title: string;
+	description: string;
+	candidates: AiCandidate[];
+	sample: string;
+};
+
+export type TeachingWorkbench = {
+	id: string;
+	preparation_id: string;
+	seed_trial_id: string;
+	revision: number;
+	payload: WorkbenchInput;
+};
+
+export type TeachingComparisonGroup = {
+	id: string;
+	workbench_id: string;
+	payload: WorkbenchInput;
+	trials: Trial[];
+	created_at: number;
+};
+
+export type SavedTeachingPlan = {
+	id: string;
+	trial_id: string;
+	name: string;
+	config: Trial['config'];
+	created_at: number;
+};
+
+export type TrialSampleExtraction = {
+	filename: string;
+	text: string;
+	chars: number;
+};
+
 export async function teachingApi<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
 	const response = await fetch(`${WEBUI_API_BASE_URL}${path}`, {
 		method,
 		headers: { Authorization: `Bearer ${localStorage.token}`, 'Content-Type': 'application/json' },
 		...(body === undefined ? {} : { body: JSON.stringify(body) })
+	});
+	if (!response.ok) throw { ...(await response.json()), status: response.status };
+	return response.json();
+}
+
+export async function extractTrialSample(file: File): Promise<TrialSampleExtraction> {
+	const formData = new FormData();
+	formData.append('file', file);
+	const response = await fetch(`${WEBUI_API_BASE_URL}/teacher/teaching-trials/extract-sample`, {
+		method: 'POST',
+		headers: { Authorization: `Bearer ${localStorage.token}` },
+		body: formData
 	});
 	if (!response.ok) throw { ...(await response.json()), status: response.status };
 	return response.json();
@@ -62,7 +120,11 @@ export async function trialAction(
 ): Promise<void> {
 	const response = await fetch(`${WEBUI_API_BASE_URL}/teacher/teaching-trials/${id}/actions`, {
 		method: 'POST',
-		headers: { Authorization: `Bearer ${localStorage.token}`, 'Content-Type': 'application/json' },
+		headers: {
+			Authorization: `Bearer ${localStorage.token}`,
+			'Content-Type': 'application/json',
+			Accept: 'text/event-stream, application/json'
+		},
 		body: JSON.stringify(body),
 		signal
 	});

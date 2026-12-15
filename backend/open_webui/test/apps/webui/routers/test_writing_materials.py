@@ -189,7 +189,7 @@ def test_word_external_images_and_unsupported_objects_are_explicit():
     assert any(block.status == 'unreadable' and block.kind == 'unsupported' for block in result.blocks)
 
 
-@pytest.mark.parametrize('mode', ['revise_argument', 'revise_draft'])
+@pytest.mark.parametrize('mode', ['revise_argument'])
 @pytest.mark.parametrize('format', ['docx', 'pdf'])
 def test_materials_reach_first_read_review_chat_and_frozen_submission(
     education_client, monkeypatch, storage, vision, mode, format

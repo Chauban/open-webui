@@ -1,11 +1,14 @@
 """Teacher-only preparation and trial API; imported after education dependencies."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from open_webui.internal.db import get_session
 from open_webui.models.config import Config
 from open_webui.models.teaching_comparisons import (
     AdoptPlan,
     OpenWorkbench,
+    RenamePlan,
     RunComparison,
     SavedTeachingPlan,
     SavePlan,
@@ -35,10 +38,11 @@ from open_webui.services.education import teaching_preparations as preparations
 from open_webui.services.education import teaching_search
 from open_webui.services.education import teaching_model_settings
 from open_webui.services.education import teaching_trials as trials
-from open_webui.services.education.ai_steps import available_models, get_ai_step_policy
-from open_webui.services.education.teaching_runtime import model_policy, validate_binding
+from open_webui.services.education.ai_steps import get_ai_step_policy
+from open_webui.services.education.teaching_runtime import public_teaching_models, model_policy, validate_binding
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 router = APIRouter()
 
@@ -62,10 +66,14 @@ async def teacher(user=Depends(get_verified_user)):
 @router.get('/teacher/teaching-models')
 async def teaching_models(request: Request, user=Depends(teacher)):
     policy = await model_policy()
-    models = await available_models(request, user)
+    models = await public_teaching_models(request, user)
+    selectable = [mid for mid in policy.model_ids if mid in models]
     return {
         'search_available': await teaching_search.available(),
-        'policy': policy.model_dump(),
+        'policy': {
+            'model_ids': selectable,
+            'recommended_model_id': policy.recommended_model_id if policy.recommended_model_id in selectable else None,
+        },
         'recommended_thinking': (await get_ai_step_policy()).coaching_chat.default,
         'models': [
             {
@@ -74,8 +82,7 @@ async def teaching_models(request: Request, user=Depends(teacher)):
                 'thinking_support': models[model_id].get('thinking_support') or {},
                 'capabilities': ((models[model_id].get('info') or {}).get('meta') or {}).get('capabilities') or {},
             }
-            for model_id in policy.model_ids
-            if model_id in models
+            for model_id in selectable
         ],
     }
 
@@ -96,25 +103,30 @@ async def set_teaching_search(form: teaching_search.SearchPolicy, user=Depends(g
     return form
 
 
+async def public_teaching_options(request, user):
+    models = await public_teaching_models(request, user)
+    return [
+        {'id': mid, 'name': model.get('name') or mid}
+        for mid, model in models.items()
+    ]
+
+
 @router.get('/admin/teaching-models')
-def get_teaching_model_settings(user=Depends(get_admin_user), db: Session = Depends(get_session)):
-    return teaching_model_settings.settings_snapshot(db)
+async def get_teaching_model_settings(request: Request, user=Depends(get_admin_user), db: Session = Depends(get_session)):
+    options = await public_teaching_options(request, user)
+    settings = await run_in_threadpool(teaching_model_settings.settings_snapshot, db)
+    return {**settings, 'options': options}
 
 
 @router.put('/admin/teaching-models')
 async def set_teaching_models(
     request: Request, form: TeachingModelPolicyUpdate, user=Depends(get_admin_user), db: Session = Depends(get_session)
 ):
-    models = await available_models(request, user)
-    if any(
-        mid not in models
-        or models[mid].get('pipe')
-        or models[mid].get('pipeline')
-        or models[mid].get('owned_by') == 'arena'
-        for mid in form.model_ids
-    ):
-        raise HTTPException(400, 'Choose available non-arena teaching models')
-    return await teaching_model_settings.save_settings(request, user, form, db)
+    options = await public_teaching_options(request, user)
+    if set(form.model_ids) - {model['id'] for model in options}:
+        raise HTTPException(400, 'Choose available public teaching models')
+    settings = await teaching_model_settings.save_settings(request, user, form, db)
+    return {**settings, 'options': options}
 
 
 @router.get('/teacher/teaching-preparations')
@@ -184,8 +196,14 @@ async def publish_preparation(
 
 
 @router.post('/teacher/teaching-preparations/{preparation_id}/adopt')
-def adopt_trial(preparation_id: str, form: AdoptTrial, user=Depends(teacher), db: Session = Depends(get_session)):
-    return preparations.adopt(user, preparation_id, form, db)
+async def adopt_trial(
+    preparation_id: str,
+    form: AdoptTrial,
+    request: Request,
+    user=Depends(teacher),
+    db: Session = Depends(get_session),
+):
+    return await preparations.adopt(request, user, preparation_id, form, db)
 
 
 @router.get('/assignments/{assignment_id}/ai-revisions')
@@ -209,6 +227,36 @@ def assignment_trials(
 @router.post('/teacher/teaching-preparations/{preparation_id}/adopt-revision')
 def adopt_revision(preparation_id: str, form: AdoptRevision, user=Depends(teacher), db: Session = Depends(get_session)):
     return preparations.adopt_revision(user, preparation_id, form, db)
+
+
+SAMPLE_EXTRACT_EXTENSIONS = frozenset(('.txt', '.md', '.docx', '.doc', '.pdf'))
+SAMPLE_EXTRACT_MAX_BYTES = 10 * 1024 * 1024
+
+
+@router.post('/teacher/teaching-trials/extract-sample')
+async def extract_trial_sample(file: UploadFile = File(...), user=Depends(teacher)):
+    from open_webui.services.education.materials import parse_document
+    from open_webui.services.education.writing_context import DraftFileError
+
+    filename = Path(file.filename or 'sample.txt').name
+    suffix = Path(filename).suffix.lower()
+    if suffix not in SAMPLE_EXTRACT_EXTENSIONS:
+        raise HTTPException(400, '试教样稿导入仅支持 .txt、.md、.docx、.doc 或 .pdf 文件。')
+    data = await file.read(SAMPLE_EXTRACT_MAX_BYTES + 1)
+    if len(data) > SAMPLE_EXTRACT_MAX_BYTES:
+        raise HTTPException(400, '文件超过 10 MB 限制，请精简后再导入。')
+    try:
+        parsed = await run_in_threadpool(parse_document, filename, data)
+    except DraftFileError as error:
+        raise HTTPException(400, str(error)) from error
+    text = (parsed.text or '').strip()
+    if not text:
+        raise HTTPException(400, '未能从文档中提取到正文文字（扫描版 PDF 或纯图片暂不支持直接提取，请粘贴正文）。')
+    return {
+        'filename': filename,
+        'text': text,
+        'chars': len(''.join(text.split())),
+    }
 
 
 @router.post('/teacher/teaching-trials')
@@ -271,6 +319,18 @@ def list_saved_plans(user=Depends(teacher), db: Session = Depends(get_session)):
 @router.post('/teacher/saved-teaching-plans')
 def save_teaching_plan(form: SavePlan, user=Depends(teacher), db: Session = Depends(get_session)):
     return comparisons.save_plan(user, form, db)
+
+
+@router.patch('/teacher/saved-teaching-plans/{plan_id}')
+def rename_teaching_plan(
+    plan_id: str, form: RenamePlan, user=Depends(teacher), db: Session = Depends(get_session)
+):
+    return comparisons.rename_plan(user, plan_id, form, db)
+
+
+@router.delete('/teacher/saved-teaching-plans/{plan_id}')
+def delete_teaching_plan(plan_id: str, user=Depends(teacher), db: Session = Depends(get_session)):
+    return comparisons.delete_plan(user, plan_id, db)
 
 
 @router.post('/teacher/saved-teaching-plans/{plan_id}/adopt/{preparation_id}')

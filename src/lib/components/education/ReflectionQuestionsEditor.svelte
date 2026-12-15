@@ -3,14 +3,6 @@
 	import { disclosureSlide } from '$lib/utils/disclosure';
 	import { isRevision } from '$lib/utils/task-types';
 	// 提交前反思的出题器：新建作业页与作业详情页共用。
-	//
-	// 不同作业要问的反思不一样，所以题目归教师定。为了不让教师每次从零写：
-	// - 第一次出题预填推荐的默认题组，删改即可；
-	// - 以后新建作业由页面预填上一次用过的那套，也可以从以往任意一份作业导入；
-	// - 推荐题库随时可以单题加回来，删错了不用重写。
-	// 「这次用了 AI 吗」是系统固定题，不在这里编辑，只在顶部说明和预览里出现。
-	// 修订初稿作业不问它（一定用了），默认题和推荐题库也换一套，避开和修改清单重复的题；
-	// 顶部说明告诉教师对话和修改清单已经问了什么，自拟题时不必去猜 AI 会问什么。
 	import { getContext } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -26,9 +18,14 @@
 	import ChevronUp from '$lib/components/icons/ChevronUp.svelte';
 	import DocumentDuplicate from '$lib/components/icons/DocumentDuplicate.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
-	import EduButton from './EduButton.svelte';
 	import ReflectionAnswerForm from './ReflectionAnswerForm.svelte';
-	import { EDU_FIELD_CLASS, eduSegmentClass } from './styles';
+	import {
+		RW_BTN_SECONDARY,
+		RW_FIELD,
+		RW_FIELD_SM,
+		RW_SUBCARD,
+		rwChoiceClass
+	} from './authoring-styles';
 	import {
 		REFLECTION_MAX_OPTIONS,
 		REFLECTION_MAX_QUESTIONS,
@@ -97,7 +94,6 @@
 
 	const setKind = (index: number, kind: ReflectionQuestionKind) => {
 		const question = questions[index];
-		// 从填空切到选择题时给两个空选项占位，切回来时选项留在内存里，保存时才丢。
 		const options = kind !== 'text' && question.options.length === 0 ? ['', ''] : question.options;
 		update(index, { kind, options });
 	};
@@ -139,7 +135,6 @@
 	const addOption = async (index: number) => {
 		if (questions[index].options.length >= REFLECTION_MAX_OPTIONS) return;
 		update(index, { options: [...questions[index].options, ''] });
-		// 等 DOM 出来再把光标放进新选项，教师可以一路回车连续录入。
 		await Promise.resolve();
 		requestAnimationFrame(() => {
 			const inputs = document.querySelectorAll<HTMLInputElement>(
@@ -155,7 +150,6 @@
 		});
 	};
 
-	// 整套替换会冲掉教师手上的改动，有内容且确实不同才确认一次。
 	const replaceWith = (next: ReflectionQuestion[], message: string) => {
 		const unchanged =
 			reflectionQuestionsFingerprint(normalizeReflectionQuestions(questions)) ===
@@ -201,21 +195,27 @@
 </script>
 
 <div>
-	<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+	<div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
 		<div class="flex items-center gap-2">
-			<span class="text-sm font-semibold">{$i18n.t('Reflection Before Submitting')}</span>
+			<span class="text-xs font-semibold text-[#253448] dark:text-gray-100">
+				{$i18n.t('Reflection Before Submitting')}
+			</span>
 			<span
-				class="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+				class="rounded-md bg-[#F5F7FA] px-2 py-0.5 text-[11px] font-medium text-[#647084] dark:bg-gray-800 dark:text-gray-400"
 			>
 				{$i18n.t('{{count}} questions', { count: questions.length })}
 			</span>
 		</div>
-		<EduButton size="sm" on:click={() => (showPreview = !showPreview)}>
+		<button
+			type="button"
+			class="{RW_BTN_SECONDARY} !px-2.5 !py-1"
+			on:click={() => (showPreview = !showPreview)}
+		>
 			{showPreview ? $i18n.t('Back to editing') : $i18n.t('Preview as student')}
-		</EduButton>
+		</button>
 	</div>
 
-	<div class="text-xs leading-relaxed text-gray-400">
+	<div class="text-xs leading-relaxed text-[#647084] dark:text-gray-400">
 		{#if isReviseDraft}
 			{$i18n.t(
 				'反思题在学生提交时回答，不进入 AI 辅导上下文。可增删题目、调整必答；删除全部题目后无需反思即可提交。'
@@ -227,7 +227,7 @@
 		{/if}
 	</div>
 	{#if hasSubmissions}
-		<div class="mt-1 text-xs text-gray-400">
+		<div class="mt-1 text-xs text-[#647084] dark:text-gray-400">
 			{$i18n.t(
 				'Changes apply to future submissions. Reflections already submitted keep the questions they answered.'
 			)}
@@ -235,15 +235,15 @@
 	{/if}
 	{#if notice}
 		<div
-			class="mt-2 rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
+			class="mt-2 rounded-lg bg-sky-50 px-3 py-1.5 text-xs text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
 		>
 			{notice}
 		</div>
 	{/if}
 
 	{#if showPreview}
-		<div class="mt-4 rounded-3xl border border-dashed border-gray-300 p-5 dark:border-gray-700">
-			<div class="mb-4 text-xs text-gray-400">
+		<div class="mt-3 rounded-xl border border-dashed border-[#CFD7E2] p-4 dark:border-gray-700">
+			<div class="mb-3 text-xs text-gray-400">
 				{$i18n.t('What students see')}
 				{#if isReviseDraft}
 					· {$i18n.t('这些题目在提交时回答。')}
@@ -258,34 +258,48 @@
 			/>
 		</div>
 	{:else}
-		<div class="mt-4 flex flex-wrap items-center gap-2">
-			<div class="flex flex-wrap gap-2">
-				<EduButton size="sm" disabled={atLimit} on:click={() => addQuestion('single_choice')}>
+		<div class="mt-3 flex flex-wrap items-center gap-1.5">
+			<div class="flex flex-wrap gap-1.5">
+				<button
+					type="button"
+					class="{RW_BTN_SECONDARY} !px-2.5 !py-1"
+					disabled={atLimit}
+					on:click={() => addQuestion('single_choice')}
+				>
 					+ {$i18n.t('Single choice')}
-				</EduButton>
-				<EduButton size="sm" disabled={atLimit} on:click={() => addQuestion('multi_choice')}>
+				</button>
+				<button
+					type="button"
+					class="{RW_BTN_SECONDARY} !px-2.5 !py-1"
+					disabled={atLimit}
+					on:click={() => addQuestion('multi_choice')}
+				>
 					+ {$i18n.t('Multiple choice')}
-				</EduButton>
-				<EduButton size="sm" disabled={atLimit} on:click={() => addQuestion('text')}>
+				</button>
+				<button
+					type="button"
+					class="{RW_BTN_SECONDARY} !px-2.5 !py-1"
+					disabled={atLimit}
+					on:click={() => addQuestion('text')}
+				>
 					+ {$i18n.t('Short answer')}
-				</EduButton>
+				</button>
 			</div>
-			<div class="ml-auto flex flex-wrap items-center gap-2">
-				<EduButton
+			<div class="ml-auto flex flex-wrap items-center gap-1.5">
+				<button
+					type="button"
 					aria-expanded={showRecommended}
-					size="sm"
+					class="{RW_BTN_SECONDARY} !px-2.5 !py-1"
 					disabled={recommended.length === 0}
 					on:click={() => (showRecommended = !showRecommended)}
 				>
 					{$i18n.t('Recommended questions')}
-					<span class="ml-1 inline-flex align-middle"
-						><DisclosureChevron open={showRecommended} /></span
-					></EduButton
-				>
+					<span class="inline-flex align-middle"><DisclosureChevron open={showRecommended} /></span>
+				</button>
 				{#if importableSets.length > 0}
 					<select
 						bind:value={importValue}
-						class="w-56 max-w-full truncate rounded-full border border-gray-300 bg-white py-1.5 pl-3 pr-8 text-xs text-gray-700 outline-none dark:border-gray-700 dark:bg-gray-850 dark:text-gray-300"
+						class="w-52 max-w-full truncate {RW_FIELD_SM}"
 						on:change={() => importSet(importValue)}
 					>
 						<option value="">{$i18n.t('Import from a past assignment…')}</option>
@@ -299,24 +313,30 @@
 						{/each}
 					</select>
 				{/if}
-				<EduButton size="sm" variant="link" on:click={resetToDefaults}>
+				<button
+					type="button"
+					class="px-2 py-1 text-xs font-medium text-[#20406A] hover:underline dark:text-sky-300"
+					on:click={resetToDefaults}
+				>
 					{$i18n.t('Restore defaults')}
-				</EduButton>
+				</button>
 			</div>
 		</div>
 
 		{#if showRecommended && recommended.length > 0}
 			<div transition:disclosureSlide>
-				<div class="mt-3 rounded-2xl bg-gray-50 p-3 dark:bg-gray-800/60">
-					<div class="mb-2 text-xs text-gray-500 dark:text-gray-400">
+				<div
+					class="mt-2.5 rounded-lg border border-[#E5DEC9] bg-[#F7F3EA]/70 p-3 dark:border-gray-700 dark:bg-gray-800/60"
+				>
+					<div class="mb-2 text-xs text-[#647084] dark:text-gray-400">
 						{$i18n.t('Click to add. Questions already in the list are hidden.')}
 					</div>
-					<div class="flex flex-wrap gap-2">
+					<div class="flex flex-wrap gap-1.5">
 						{#each recommended as item (item.question.prompt)}
 							<button
 								type="button"
 								disabled={atLimit}
-								class="rounded-full border border-gray-300 bg-white px-3 py-1.5 text-left text-xs text-gray-700 transition hover:border-gray-500 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-850 dark:text-gray-300"
+								class="rounded-lg border border-[#CFD7E2] bg-white px-2.5 py-1 text-left text-xs text-[#253448] transition hover:border-[#20406A] disabled:opacity-50 dark:border-gray-700 dark:bg-gray-850 dark:text-gray-300"
 								on:click={() => addRecommended(item.question)}
 							>
 								+ {item.question.prompt}
@@ -332,17 +352,21 @@
 			</div>
 		{/if}
 
-		<div class="mt-4 space-y-3">
+		<div class="mt-3 space-y-2.5">
 			{#each questions as question, index (question.id)}
-				<div class="rounded-2xl border border-gray-200 p-4 dark:border-gray-800">
-					<div class="mb-3 flex flex-wrap items-center gap-2">
-						<span class="w-5 shrink-0 text-center text-xs text-gray-400">{index + 1}</span>
-						<div class="flex flex-wrap gap-1.5">
+				<div class="{RW_SUBCARD} p-3">
+					<div class="mb-2 flex flex-wrap items-center gap-2">
+						<span
+							class="w-4 shrink-0 text-center text-[11px] font-medium tabular-nums text-gray-400"
+						>
+							{index + 1}
+						</span>
+						<div class="flex flex-wrap gap-1">
 							{#each KINDS as kind}
 								<button
 									type="button"
 									aria-pressed={question.kind === kind.key}
-									class="{eduSegmentClass(question.kind === kind.key)} !px-3 !py-1 !text-xs"
+									class={rwChoiceClass(question.kind === kind.key, true)}
 									on:click={() => setKind(index, kind.key)}
 								>
 									{$i18n.t(kind.label)}
@@ -352,7 +376,7 @@
 						<div class="ml-auto flex items-center gap-0.5 text-gray-400">
 							<button
 								type="button"
-								class="rounded-full p-1.5 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-30 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+								class="rounded-md p-1 hover:bg-white hover:text-gray-700 disabled:opacity-30 dark:hover:bg-gray-800 dark:hover:text-gray-200"
 								title={$i18n.t('Move up')}
 								aria-label={$i18n.t('Move up')}
 								disabled={index === 0}
@@ -362,7 +386,7 @@
 							</button>
 							<button
 								type="button"
-								class="rounded-full p-1.5 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-30 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+								class="rounded-md p-1 hover:bg-white hover:text-gray-700 disabled:opacity-30 dark:hover:bg-gray-800 dark:hover:text-gray-200"
 								title={$i18n.t('Move down')}
 								aria-label={$i18n.t('Move down')}
 								disabled={index === questions.length - 1}
@@ -372,7 +396,7 @@
 							</button>
 							<button
 								type="button"
-								class="rounded-full p-1.5 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-30 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+								class="rounded-md p-1 hover:bg-white hover:text-gray-700 disabled:opacity-30 dark:hover:bg-gray-800 dark:hover:text-gray-200"
 								title={$i18n.t('Duplicate')}
 								aria-label={$i18n.t('Duplicate')}
 								disabled={atLimit}
@@ -382,7 +406,7 @@
 							</button>
 							<button
 								type="button"
-								class="rounded-full p-1.5 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+								class="rounded-md p-1 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
 								title={$i18n.t('Remove')}
 								aria-label={$i18n.t('Remove')}
 								on:click={() => remove(index)}
@@ -395,26 +419,26 @@
 					<input
 						value={question.prompt}
 						maxlength="300"
-						class="w-full {EDU_FIELD_CLASS}"
+						class="w-full {RW_FIELD}"
 						placeholder={$i18n.t('Question, e.g. What did you change after reading the feedback?')}
 						on:input={(event) => update(index, { prompt: event.currentTarget.value })}
 					/>
 
 					{#if question.kind === 'text'}
-						<label class="mt-3 block">
-							<span class="mb-1 block pl-1 text-xs text-gray-400">
+						<label class="mt-2 block">
+							<span class="mb-1 block text-[11px] text-gray-400">
 								{$i18n.t('Answer box hint: grey text students see before typing (optional)')}
 							</span>
 							<input
 								value={question.placeholder ?? ''}
 								maxlength="200"
-								class="w-full text-gray-500 dark:!text-gray-400 {EDU_FIELD_CLASS}"
+								class="w-full text-gray-500 dark:!text-gray-400 {RW_FIELD_SM}"
 								placeholder={$i18n.t('Leave empty for no hint')}
 								on:input={(event) => update(index, { placeholder: event.currentTarget.value })}
 							/>
 						</label>
 					{:else}
-						<div class="mt-2 space-y-2 pl-4">
+						<div class="mt-2 space-y-1.5 pl-4">
 							{#each question.options as option, optionIndex}
 								<div class="flex items-center gap-2">
 									<span
@@ -426,7 +450,7 @@
 										value={option}
 										maxlength="100"
 										data-option-of={question.id}
-										class="min-w-0 flex-1 rounded-xl border border-gray-300 px-3 py-2 text-sm outline-none focus:border-gray-500 dark:border-gray-700 dark:bg-gray-850 dark:text-gray-100"
+										class="min-w-0 flex-1 {RW_FIELD_SM}"
 										placeholder={$i18n.t('Option {{number}}', { number: optionIndex + 1 })}
 										on:input={(event) =>
 											updateOption(index, optionIndex, event.currentTarget.value)}
@@ -439,7 +463,7 @@
 									/>
 									<button
 										type="button"
-										class="shrink-0 rounded-full p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+										class="shrink-0 rounded-md p-1 text-gray-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
 										title={$i18n.t('Remove')}
 										aria-label={$i18n.t('Remove')}
 										on:click={() => removeOption(index, optionIndex)}
@@ -448,21 +472,21 @@
 									</button>
 								</div>
 							{/each}
-							<div class="flex flex-wrap items-center gap-4">
-								<EduButton
-									size="sm"
-									variant="link"
+							<div class="flex flex-wrap items-center gap-4 pt-0.5">
+								<button
+									type="button"
+									class="text-xs font-medium text-[#20406A] hover:underline disabled:opacity-45 dark:text-sky-300"
 									disabled={question.options.length >= REFLECTION_MAX_OPTIONS}
 									on:click={() => addOption(index)}
 								>
 									+ {$i18n.t('Add option')}
-								</EduButton>
+								</button>
 								<label
-									class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
+									class="flex cursor-pointer items-center gap-1.5 text-xs text-[#4A596D] dark:text-gray-300"
 								>
 									<input
 										type="checkbox"
-										class="size-4 accent-black dark:accent-gray-100"
+										class="size-3.5 rounded accent-[#20406A]"
 										checked={question.allow_other}
 										on:change={(event) =>
 											update(index, { allow_other: event.currentTarget.checked })}
@@ -474,15 +498,14 @@
 					{/if}
 
 					<div
-						class="mt-3 flex flex-wrap items-center gap-4 border-t border-gray-100 pt-3 dark:border-gray-800"
+						class="mt-2.5 flex flex-wrap items-center gap-4 border-t border-[#ECEFF3] pt-2 dark:border-gray-800"
 					>
-						<!-- 修订初稿里人人都用了 AI，「给谁看」没有意义；只有只给没用 AI 的学生的题要提醒一句。 -->
 						{#if !isReviseDraft || question.show_when === 'ai_not_used'}
-							<label class="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+							<label class="flex items-center gap-2 text-xs text-[#4A596D] dark:text-gray-300">
 								{$i18n.t('Shown to')}
 								<select
 									value={question.show_when}
-									class="rounded-lg border border-gray-300 bg-white py-1 pl-2 pr-7 text-xs outline-none dark:border-gray-700 dark:bg-gray-850"
+									class={RW_FIELD_SM}
 									on:change={(event) =>
 										update(index, { show_when: event.currentTarget.value as ReflectionShowWhen })}
 								>
@@ -500,11 +523,11 @@
 							</span>
 						{/if}
 						<label
-							class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
+							class="flex cursor-pointer items-center gap-1.5 text-xs text-[#4A596D] dark:text-gray-300"
 						>
 							<input
 								type="checkbox"
-								class="size-4 accent-black dark:accent-gray-100"
+								class="size-3.5 rounded accent-[#20406A]"
 								checked={question.required}
 								on:change={(event) => update(index, { required: event.currentTarget.checked })}
 							/>
@@ -514,7 +537,7 @@
 				</div>
 			{:else}
 				<div
-					class="rounded-2xl border border-dashed border-gray-300 px-4 py-6 text-center text-xs text-gray-400 dark:border-gray-700"
+					class="rounded-lg border border-dashed border-[#CFD7E2] px-4 py-5 text-center text-xs text-gray-400 dark:border-gray-700"
 				>
 					{isReviseDraft
 						? $i18n.t('没有反思题，学生可直接确认提交。')

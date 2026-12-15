@@ -25,6 +25,7 @@ from open_webui.models.models import Models
 from open_webui.models.notes import Note
 from open_webui.models.teaching_trials import AssignmentAiRevision, TeachingCall, TeachingModelPolicy
 from open_webui.services.education.ai_steps import available_models
+from open_webui.utils.model_identity import default_model_names, original_model_name, staff_model_name
 from open_webui.services.education.teaching_config import lock_assignment
 from open_webui.services.education.materials import (
     material_context, model_materials, apply_image_reading_policy,
@@ -83,18 +84,35 @@ async def resolve_binding(request, user, candidate):
     return await resolve_model_binding(request, user, candidate.model_id, await model_policy())
 
 
+def is_public_teaching_model(model, settings):
+    if not model or model.get('pipe') or model.get('pipeline') or model.get('owned_by') == 'arena':
+        return False
+    return bool(settings and settings.is_active and any(
+        grant.principal_type == 'user' and grant.principal_id == '*' and grant.permission == 'read'
+        for grant in settings.access_grants
+    ))
+
+
+async def public_teaching_models(request, user):
+    available = await available_models(request, user)
+    settings = await Models.get_all_models()
+    defaults = default_model_names(request)
+    return {
+        item.id: {**available[item.id], 'name': staff_model_name(item.name, original_model_name(available[item.id], defaults))}
+        for item in settings if is_public_teaching_model(available.get(item.id), item)
+    }
+
+
 async def resolve_model_binding(request, user, model_id, policy):
     if model_id not in policy.model_ids:
         raise HTTPException(409, 'This model is not authorized for teaching')
     models = await available_models(request, user)
     model = models.get(model_id)
-    if not model or model.get('pipe') or model.get('pipeline') or model.get('owned_by') == 'arena':
-        raise HTTPException(409, 'Teaching model is unavailable; choose and publish another model')
     info = await Models.get_model_by_id(model_id)
-    if info is not None and not info.is_active:
+    if not is_public_teaching_model(model, info):
         raise HTTPException(409, 'Teaching model is unavailable; choose and publish another model')
-    meta = info.meta.model_dump() if info is not None else (model.get('info') or {}).get('meta') or {}
-    base_id = info.base_model_id if info and info.base_model_id else model_id
+    meta = info.meta.model_dump()
+    base_id = info.base_model_id or model_id
     base = models.get(base_id)
     if not base:
         raise HTTPException(409, 'Teaching base model is unavailable')
@@ -493,13 +511,10 @@ async def execute(request, user, config, context, messages, stream=False):
     return await call_captured_model(request, user, context['purpose'], config, messages, stream=stream)
 
 
-async def execute_first_read(request, user, config, context, dialogue):
-    from open_webui.models.teaching_trials import TeachingTextFeedback
+def first_read_messages(config, source_text, stage, dialogue, materials=None):
     from open_webui.services.education.revision_reading import PURPOSES
 
-    stage = context['purpose']
-    context['output_contract'] = 'markdown-v1'
-    messages = [
+    return [
         {
             'role': 'system',
             'content': system_context(config)
@@ -511,7 +526,7 @@ async def execute_first_read(request, user, config, context, dialogue):
             'role': 'user',
             'content': json.dumps(
                 {
-                    '当前保存稿': context['source_text'],
+                    '当前保存稿': source_text,
                     '相关讨论': [
                         {'role': m['role'], 'content': m.get('content') or ''}
                         for m in dialogue
@@ -519,21 +534,24 @@ async def execute_first_read(request, user, config, context, dialogue):
                     ],
                 },
                 ensure_ascii=False,
-            ) + material_context(context.get('materials')),
+            )
+            + material_context(materials),
         },
     ]
-    response = await execute(request, user, config, context, messages)
-    choice = (response.get('choices') or [{}])[0]
-    raw = (choice.get('message') or {}).get('content')
+
+
+def finalize_first_read_output(context, raw, *, finish_reason=None, usage=None, provider_id=None):
+    from open_webui.models.teaching_trials import TeachingTextFeedback
+
     output = {
         'raw': raw,
-        'usage': response.get('usage'),
-        'provider_id': response.get('id'),
-        'finish_reason': choice.get('finish_reason'),
+        'usage': usage,
+        'provider_id': provider_id,
+        'finish_reason': finish_reason,
         'valid': False,
     }
     context.setdefault('outputs', []).append(output)
-    if choice.get('finish_reason') in ('length', 'content_filter', 'tool_calls', 'function_call'):
+    if finish_reason in ('length', 'content_filter', 'tool_calls', 'function_call'):
         context['error_code'] = 'incomplete_response'
         raise ValueError('Teaching model did not complete a visible reply')
     if not isinstance(raw, str) or not raw.strip():
@@ -543,6 +561,27 @@ async def execute_first_read(request, user, config, context, dialogue):
     feedback = TeachingTextFeedback(overview=raw)
     output['valid'] = True
     return feedback.model_dump()
+
+
+async def execute_first_read(request, user, config, context, dialogue):
+    context['output_contract'] = 'markdown-v1'
+    messages = first_read_messages(
+        config,
+        context['source_text'],
+        context['purpose'],
+        dialogue,
+        context.get('materials'),
+    )
+    response = await execute(request, user, config, context, messages)
+    choice = (response.get('choices') or [{}])[0]
+    raw = (choice.get('message') or {}).get('content')
+    return finalize_first_read_output(
+        context,
+        raw,
+        finish_reason=choice.get('finish_reason'),
+        usage=response.get('usage'),
+        provider_id=response.get('id'),
+    )
 
 
 def _finish_cancelled_reading(context):

@@ -56,9 +56,12 @@ def test_argument_messages_exclude_assessment_and_deadline(stage):
 def env(education_client, monkeypatch):
     client, teacher, other, student, outsider, factory = education_client
     client.app.state.MODELS = {
-        key: {'id': key, 'name': key, 'info': {'meta': {'capabilities': {'reasoning': True}}}}
+        key: {'id': key, 'name': key, 'info': {'access_grants': [{'principal_type': 'user', 'principal_id': '*', 'permission': 'read'}], 'meta': {'capabilities': {'reasoning': True}}}}
         for key in ('model-A', 'model-B')
     }
+    from open_webui.test.apps.webui.routers.test_revision_coaching import configure_public_model
+    for key in client.app.state.MODELS:
+        configure_public_model(key, teacher.id)
     client.app.state.OPENAI_MODELS = {}
     asyncio.run(
         Config.upsert(
@@ -248,7 +251,12 @@ def test_private_draft_trial_without_publication_and_adopt_is_not_publish(env):
         )
     result = env.client.post(
         f'/api/v1/teacher/teaching-preparations/{prep["id"]}/adopt',
-        json={'expected_revision': 1, 'trial_id': session['id']},
+        json={
+            'expected_revision': 1,
+            'trial_id': session['id'],
+            'include_task': False,
+            'idempotency_key': str(uuid.uuid4()),
+        },
     )
     assert result.status_code == 200 and result.json()['published'] is None
     assert publish(env, result.json()).status_code == 400
@@ -374,6 +382,51 @@ def test_trial_uses_teacher_draft_minimum(env):
     session = trial(env, prepare(env, data))
     assert action(env, session, 'confirm', '一 二').status_code == 400
     assert action(env, session, 'confirm', '一 二 三').status_code == 200
+
+
+@pytest.mark.parametrize('override', [
+    {'info': {}},
+    {'info': {'access_grants': [{'principal_type': 'group', 'principal_id': '*', 'permission': 'read'}]}},
+    {'info': {'access_grants': [{'principal_type': 'user', 'principal_id': 'teacher', 'permission': 'read'}]}},
+    {'info': {'access_grants': [{'principal_type': 'user', 'principal_id': '*', 'permission': 'write'}]}},
+    {'owned_by': 'arena'}, {'pipe': {'type': 'pipe'}}, {'pipeline': {'type': 'filter'}},
+    {'info': {'is_active': False, 'access_grants': [{'principal_type': 'user', 'principal_id': '*', 'permission': 'read'}]}},
+])
+def test_public_teaching_model_excludes_ineligible_options(override):
+    model = {'info': {'access_grants': [{'principal_type': 'user', 'principal_id': '*', 'permission': 'read'}]}}
+    def settings(values):
+        info = values.get('info', {})
+        return SimpleNamespace(is_active=info.get('is_active', True),
+                               access_grants=[SimpleNamespace(**g) for g in info.get('access_grants', [])])
+
+    assert runtime.is_public_teaching_model(model, settings(model))
+    changed = {**model, **override}
+    assert not runtime.is_public_teaching_model(changed, settings(changed))
+
+
+def test_unavailable_authorization_visible_to_admin_only(env):
+    from open_webui.models.access_grants import AccessGrants
+
+    pending = prepare(env)
+    assignment = publish(env, prepare(env)).json()[0]
+    session = student_session(env, assignment)
+    asyncio.run(AccessGrants.set_access_grants('model', 'model-A', []))
+    # The worker still carries a public grant from before the administrator revoked it.
+    assert env.client.app.state.MODELS['model-A']['info']['access_grants']
+    assert env.client.post(f'/api/v1/writing-sessions/{session}/readings', json={'purpose': 'first_read'}).status_code == 409
+    UserContext.current_user = env.teacher
+    assert publish(env, pending).status_code == 409
+    teacher = env.client.get('/api/v1/teacher/teaching-models').json()
+    assert [model['id'] for model in teacher['models']] == ['model-B']
+    assert teacher['policy'] == {'model_ids': ['model-B'], 'recommended_model_id': None}
+    UserContext.current_user = SimpleNamespace(id='admin', role='admin')
+    path = '/api/v1/admin/teaching-models'
+    settings = env.client.get(path).json()
+    assert settings['policy']['model_ids'] == ['model-A', 'model-B']
+    assert [model['id'] for model in settings['options']] == ['model-B']
+    assert env.client.put(path, json={
+        'expected_snapshot': settings['snapshot'], 'model_ids': ['model-A', 'model-B']
+    }).status_code == 400
 
 
 def test_admin_model_replacement_is_atomic_and_preserves_recorded_calls(env):
@@ -664,7 +717,12 @@ def test_adoption_preserves_changed_requirements_and_invalidates_coverage(env):
     ).json()
     result = env.client.post(
         f'/api/v1/teacher/teaching-preparations/{prep["id"]}/adopt',
-        json={'expected_revision': saved['revision'], 'trial_id': session['id']},
+        json={
+            'expected_revision': saved['revision'],
+            'trial_id': session['id'],
+            'include_task': False,
+            'idempotency_key': str(uuid.uuid4()),
+        },
     )
     assert result.json()['payload']['assignment']['description'] == changed['assignment']['description']
     assert env.client.get(f'/api/v1/teacher/teaching-preparations/{prep["id"]}').json()['coverage']['stages'] == []
@@ -678,19 +736,7 @@ def test_provider_payload_parity_after_filters_and_plain_text_initial_reading(en
 
     sent = []
     with env.factory() as db:
-        db.add(
-            Model(
-                id='model-A',
-                user_id=env.teacher.id,
-                name='A',
-                base_model_id=None,
-                params={'temperature': 0.25, 'system': 'SECRET_MODEL_SYSTEM'},
-                meta={'capabilities': {'reasoning': True}},
-                is_active=True,
-                created_at=1,
-                updated_at=1,
-            )
-        )
+        db.get(Model, 'model-A').params = {'temperature': 0.25, 'system': 'SECRET_MODEL_SYSTEM'}
         db.commit()
     env.client.app.state.OPENAI_MODELS = {'model-A': {'id': 'model-A', 'urlIdx': 0}}
 
@@ -1215,7 +1261,7 @@ def test_initial_text_output_rejects_empty_or_incomplete_without_format_retry(
     assert len(env.calls) == 1
 
 
-@pytest.mark.parametrize('mode', ['from_scratch', 'revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['from_scratch', 'revise_argument'])
 def test_autosave_keeps_incomplete_form_private_until_publication(env, mode):
     data = payload(env, title='', prompt='', model='')
     data['assignment'].update(
@@ -1239,15 +1285,26 @@ def test_autosave_keeps_incomplete_form_private_until_publication(env, mode):
     assert env.client.get(f'/api/v1/teacher/teaching-preparations/{prep["id"]}').status_code == 404
 
 
-@pytest.mark.parametrize('mode', ['from_scratch', 'revise_draft'])
-def test_autosaved_other_task_modes_publish_once_without_argument_ai(env, mode):
+@pytest.mark.parametrize('field', ['prompt', 'model_id'])
+def test_revision_draft_requires_ai_settings_at_publication(env, field):
+    data = payload(env)
+    data['ai'][field] = ''
+    prep = prepare(env, data)
+    result = publish(env, prep)
+    assert result.status_code == 422, result.text
+    assert any(error['loc'][-2:] == ['ai', field] for error in result.json()['detail'])
+    with env.factory() as db:
+        assert db.query(Assignment).count() == db.query(AssignmentAiRevision).count() == 0
+
+
+def test_autosaved_from_scratch_publishes_once_without_argument_ai(env):
     data = payload(env, prompt='', model='')
-    data['assignment'].update(task_mode=mode, image_reading_enabled=True)
+    data['assignment'].update(task_mode='from_scratch', image_reading_enabled=True)
     prep = prepare(env, data)
     result = publish(env, prep)
     assert result.status_code == 200, result.text
     assignment = result.json()[0]
-    assert assignment['task_mode'] == mode
+    assert assignment['task_mode'] == 'from_scratch'
     assert assignment['image_reading_enabled'] is True
     assert assignment['current_ai_revision_id'] is None
     assert publish(env, prep).json()[0]['id'] == assignment['id']

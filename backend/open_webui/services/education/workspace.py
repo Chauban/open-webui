@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from open_webui.models.education import Education, WorkspaceInitialState
 from open_webui.models.models import Model
+from open_webui.utils.model_identity import student_model_name
 from open_webui.services.education.document_workflow import pending_draft
 from open_webui.services.education.task_types import is_revision
 
@@ -22,7 +23,7 @@ def student_teaching_summary(assignment, db, models):
     model_id = config['ai']['model_id']
     name = db.scalar(select(Model.name).where(Model.id == model_id))
     if not name:
-        name = (models.get(model_id) or {}).get('name') or model_id
+        name = student_model_name(model_id, None, None)
     # Only the same student-visible fields as the independent summary endpoint.
     return {
         'id': model_id,

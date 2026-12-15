@@ -117,6 +117,10 @@ npm run test:education
 
 ## Troubleshooting Priority
 
+教学模型或备用线路修复上线后，用隔离验收账号在真实写作页完成初读、修改正文、点击发送；核对新的助手回复可见、回应本次修改，刷新后正文仍在。后台对话的 HTTP 请求返回任务编号后仍应继续生成，验收需覆盖这个阶段。
+
+用户反馈某个线上实例出现故障或卡顿时，主动对该实例做只读排查。按北京时间核对反馈时段、线上版本、Nginx 访问与错误日志、rightwrite 服务日志；涉及数据库时一并查 PostgreSQL 慢语句日志。先核对实例，再用对应版本的代码解释现象，报告中避免暴露身份、正文、绑定参数或凭据。现场配置与核验方法见 deploy/README.md 的「生产实例慢查询日志」。
+
 When debugging runtime issues involving models, chat, education roles, or student/teacher/admin behavior, first verify whether an administrator setting or role permission controls the behavior before changing code.
 
 - Check admin feature switches and permissions first, especially direct connections, model visibility/public access, access control, and role-scoped capabilities.

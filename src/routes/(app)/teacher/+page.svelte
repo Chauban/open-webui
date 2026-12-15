@@ -49,6 +49,7 @@
 	let overview = null;
 	let loading = true;
 	let loadError = '';
+	let destroyed = false;
 	let unsubscribeNotifications;
 	let notificationsInitialized = false;
 
@@ -68,6 +69,7 @@
 
 	onMount(async () => {
 		await loadOverview();
+		if (destroyed) return;
 		// 与学生端首页同一模式:收到教学通知(store 刷新)时后台重拉;跳过订阅触发的初始值
 		unsubscribeNotifications = educationNotificationSummary.subscribe(() => {
 			if (!notificationsInitialized) {
@@ -79,6 +81,7 @@
 	});
 
 	onDestroy(() => {
+		destroyed = true;
 		unsubscribeNotifications?.();
 	});
 	async function openModelSettings(id: string) {

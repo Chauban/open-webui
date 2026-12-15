@@ -36,7 +36,7 @@ def chat_body(title='Conversation'):
     }
 
 
-@pytest.mark.parametrize('mode', ['revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['revise_argument'])
 def test_create_copy_import_move_archive_delete_are_guarded(education_client, monkeypatch, mode):
     from open_webui.routers import chats as router
 

@@ -1,19 +1,10 @@
 <script lang="ts">
 	import { getContext, onMount } from 'svelte';
-	import { models } from '$lib/stores';
 	import { teachingApi } from '$lib/apis/education/teaching';
 	const i18n = getContext('i18n');
-	type TeachingModelOption = {
-		id: string;
-		name: string;
-		owned_by: string;
-		pipe?: unknown;
-		pipeline?: unknown;
-		info?: {
-			is_active?: boolean;
-			access_grants?: { principal_type: string; principal_id: string; permission: string }[];
-		};
-	};
+	type TeachingModelOption = { id: string; name: string };
+	let publicModels: TeachingModelOption[] = [];
+	let savedIds: string[] = [];
 	let selected: string[] = [];
 	let recommended = '';
 	let error = '';
@@ -26,6 +17,7 @@
 		model_id: string;
 	};
 	type Settings = {
+		options: TeachingModelOption[];
 		policy: { model_ids: string[]; recommended_model_id: string | null };
 		assignments: PublishedAssignment[];
 		snapshot: string;
@@ -34,19 +26,7 @@
 	let assignments: PublishedAssignment[] = [];
 	let replacements: Record<string, string> = {};
 	let needsReload = false;
-	$: publicModels = ($models as TeachingModelOption[]).filter(
-		(model) =>
-			model.owned_by !== 'arena' &&
-			!model.pipe &&
-			!model.pipeline &&
-			model.info?.is_active !== false &&
-			(model.info?.access_grants ?? []).some(
-				(grant) =>
-					grant.principal_type === 'user' &&
-					grant.principal_id === '*' &&
-					grant.permission === 'read'
-			)
-	);
+	$: unavailableIds = savedIds.filter((id) => !publicModels.some((model) => model.id === id));
 	$: selectedPublicModels = publicModels.filter((model) => selected.includes(model.id));
 	$: visibleRecommended = selectedPublicModels.some((model) => model.id === recommended)
 		? recommended
@@ -59,7 +39,9 @@
 			: !selectedIds.includes(source)
 	);
 	function accept(result: Settings) {
-		selected = result.policy.model_ids;
+		publicModels = result.options;
+		savedIds = result.policy.model_ids;
+		selected = [...savedIds];
 		recommended = result.policy.recommended_model_id ?? '';
 		assignments = result.assignments;
 		snapshot = result.snapshot;
@@ -106,7 +88,7 @@
 </script>
 
 <section class="my-4 space-y-3 rounded-xl border p-4 dark:border-gray-700">
-	<h2 class="font-semibold">{$i18n.t('段落论证教学模型')}</h2>
+	<h2 class="font-semibold">{$i18n.t('初稿修订教学模型')}</h2>
 	<p class="text-sm">
 		{$i18n.t(
 			'取消在用模型的授权前，请为下列作业选择替代模型。保存后，学生的下一次初读或交流使用新模型。'
@@ -125,6 +107,10 @@
 		>{:else}<p class="text-sm text-gray-500">
 			{$i18n.t('No public models available. Make a model public in Model Settings first.')}
 		</p>{/each}
+	{#if unavailableIds.length}
+		<p class="text-sm">{$i18n.t('Previously authorized models unavailable for teaching. Saving removes their authorization.')}</p>
+		<ul class="list-disc pl-5">{#each unavailableIds as id}<li>{id}</li>{/each}</ul>
+	{/if}
 	<label
 		>{$i18n.t('推荐模型')}<select
 			class="mx-2 rounded-lg dark:bg-gray-800"
@@ -140,7 +126,7 @@
 	{#each sources as source}
 		<details class="my-3 rounded-lg border p-3" open={!selectedIds.includes(source)}>
 			<summary
-				>{source} · {$i18n.t('已布置作业')} ({assignments.filter((item) => item.model_id === source)
+				>{publicModels.find((model) => model.id === source)?.name ?? source} · {$i18n.t('已布置作业')} ({assignments.filter((item) => item.model_id === source)
 					.length})</summary
 			>
 			<ul class="my-2 text-sm">
@@ -157,7 +143,7 @@
 							: $i18n.t('请选择替代模型')}</option
 					>
 					{#each selectedPublicModels.filter((model) => model.id !== source) as model}
-						<option value={model.id}>{model.name} ({model.id})</option>
+						<option value={model.id}>{model.name}</option>
 					{/each}
 				</select>
 			</label>

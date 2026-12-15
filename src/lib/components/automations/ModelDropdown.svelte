@@ -116,7 +116,7 @@
 							}}
 						/>
 						<div class="truncate">
-							{model.name}
+							{model.display_name ?? model.name}
 						</div>
 					</div>
 				</button>

@@ -339,19 +339,48 @@ async def publish(request, user, preparation_id, form, db):  # noqa: C901 -- one
     return result
 
 
-def adopt(user, preparation_id, form, db):
-    row = owned(TeachingPreparation, preparation_id, user, db, lock=True)
-    authorize_preparation(user, row.assignment_id, db)
-    check_revision(row, form.expected_revision)
+async def adopt(request, user, preparation_id, form, db):
+    from open_webui.models.teaching_comparisons import TeachingPlanAdoption
+    from open_webui.services.education.teaching_runtime import validate_binding
+
     trial = owned(TeachingTrialSession, form.trial_id, user, db)
+    events = db.query(TeachingTrialEvent).filter_by(trial_id=trial.id).all()
+    if not any(e.call and e.call.get('status') == 'ready' for e in events):
+        raise HTTPException(409, 'Complete a response before adopting this trial')
+    row = await run_in_threadpool(owned, TeachingPreparation, preparation_id, user, db, lock=True)
+    assignment = authorize_preparation(user, row.assignment_id, db)
+    digest = fingerprint({'adopt_trial': form.trial_id, **form.model_dump()})
+    old = db.query(TeachingPlanAdoption).filter_by(preparation_id=row.id, request_key=form.idempotency_key).first()
+    if old:
+        if old.request_hash != digest:
+            raise HTTPException(409, 'Request key already used')
+        return copy.deepcopy(old.result)
+    check_revision(row, form.expected_revision)
+    if assignment and assignment.config_revision != row.base_config_revision:
+        raise HTTPException(409, 'Assignment changed; refresh the preparation')
+    if assignment and form.include_task:
+        raise HTTPException(400, 'Update assignment requirements in assignment settings')
+    await validate_binding(request, user, trial.config, check_execution=False)
     payload = copy.deepcopy(row.payload)
     payload['ai'] = copy.deepcopy(trial.config['ai'])
+    if form.include_task:
+        payload['assignment'].update(title=trial.config['title'], description=trial.config['description'])
     row.payload = payload
     row.adopted_binding = copy.deepcopy(trial.config['binding'])
     row.revision += 1
     row.updated_at = int(time.time())
+    result = serialize_preparation(row)
+    db.add(
+        TeachingPlanAdoption(
+            id=str(uuid.uuid4()),
+            preparation_id=row.id,
+            request_key=form.idempotency_key,
+            request_hash=digest,
+            result=result,
+        )
+    )
     db.commit()
-    return serialize_preparation(row)
+    return result
 
 
 def adopt_revision(user, preparation_id, form, db):

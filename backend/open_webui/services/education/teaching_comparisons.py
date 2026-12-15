@@ -43,23 +43,48 @@ def authorized_work(user, work_id, db, lock=False):
 
 
 def open_work(user, form, db):
+    from open_webui.models.teaching_trials import AiCandidate
+
     prep = owned(TeachingPreparation, form.preparation_id, user, db, lock=True)
-    authorize_preparation(user, prep.assignment_id, db)
-    seed = owned(TeachingTrialSession, form.trial_id, user, db)
-    row = db.query(TeachingWorkbench).filter_by(owner_id=user.id, preparation_id=prep.id, seed_trial_id=seed.id).first()
+    assignment = authorize_preparation(user, prep.assignment_id, db)
+    seed_key = ''
+    seed = None
+    if form.trial_id:
+        seed = owned(TeachingTrialSession, form.trial_id, user, db)
+        seed_key = seed.id
+    row = db.query(TeachingWorkbench).filter_by(owner_id=user.id, preparation_id=prep.id, seed_trial_id=seed_key).first()
     if not row:
-        row = TeachingWorkbench(
-            id=str(uuid.uuid4()),
-            owner_id=user.id,
-            preparation_id=prep.id,
-            seed_trial_id=seed.id,
-            revision=1,
-            payload=WorkInput(
+        if seed is not None:
+            initial = WorkInput(
                 title=seed.config['title'],
                 description=seed.config['description'],
                 candidates=[seed.config['ai']],
                 sample=seed.state['draft'],
-            ).model_dump(),
+            )
+        else:
+            title = (assignment.title if assignment else prep.payload['assignment'].get('title')) or ''
+            description = (
+                (assignment.description if assignment else prep.payload['assignment'].get('description')) or ''
+            )
+            if not title.strip() or not description.strip():
+                raise HTTPException(400, 'Title and assignment requirements are required for a trial')
+            try:
+                candidate = AiCandidate.model_validate(prep.payload['ai'])
+            except Exception as error:
+                raise HTTPException(400, 'Teaching prompt and model are required for a trial') from error
+            initial = WorkInput(
+                title=title,
+                description=description,
+                candidates=[candidate],
+                sample='',
+            )
+        row = TeachingWorkbench(
+            id=str(uuid.uuid4()),
+            owner_id=user.id,
+            preparation_id=prep.id,
+            seed_trial_id=seed_key,
+            revision=1,
+            payload=initial.model_dump(),
         )
         db.add(row)
     db.commit()
@@ -179,6 +204,20 @@ def save_plan(user, form, db):
         db.add(row)
     db.commit()
     return record(row)
+
+
+def rename_plan(user, plan_id, form, db):
+    row = owned(SavedTeachingPlan, plan_id, user, db, lock=True)
+    row.name = form.name
+    db.commit()
+    return record(row)
+
+
+def delete_plan(user, plan_id, db):
+    row = owned(SavedTeachingPlan, plan_id, user, db, lock=True)
+    db.delete(row)
+    db.commit()
+    return {'deleted': True, 'id': plan_id}
 
 
 async def adopt_plan(request, user, plan_id, preparation_id, form, db):

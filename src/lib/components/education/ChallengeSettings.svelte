@@ -10,7 +10,7 @@
 	import { getContext } from 'svelte';
 
 	import QuestionMarkCircle from '$lib/components/icons/QuestionMarkCircle.svelte';
-	import { eduSegmentClass } from '$lib/components/education/styles';
+	import { rwChoiceClass } from '$lib/components/education/authoring-styles';
 
 	const i18n = getContext('i18n');
 
@@ -53,27 +53,29 @@
 </script>
 
 <div
-	class="rounded-2xl border p-4 transition-colors {enabled && configurable
-		? 'border-gray-900 bg-gray-50 dark:border-gray-100 dark:bg-gray-900'
-		: 'border-gray-300 bg-white dark:border-gray-700 dark:bg-gray-900'}"
+	class="rounded-lg border p-3.5 transition-colors {enabled && configurable
+		? 'border-[#20406A] bg-[#F7F3EA]/50 dark:border-sky-400 dark:bg-gray-900'
+		: 'border-[#DCE2E9] bg-[#FAFBFD] dark:border-gray-700 dark:bg-gray-900'}"
 >
 	<div class="flex items-start gap-3">
 		<span
-			class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full border border-gray-300 text-gray-700 dark:border-gray-700 dark:text-gray-200"
+			class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-[#DCE2E9] bg-white text-[#20406A] dark:border-gray-700 dark:bg-gray-850 dark:text-sky-300"
 		>
-			<QuestionMarkCircle className="size-5" />
+			<QuestionMarkCircle className="size-4" />
 		</span>
 
 		<div class="min-w-0 flex-1">
 			<div class="flex flex-wrap items-center gap-2">
-				<span class="text-sm font-semibold">{$i18n.t('AI Reader Check Before Submitting')}</span>
+				<span class="text-sm font-semibold text-[#253448] dark:text-gray-100">
+					{$i18n.t('AI Reader Check Before Submitting')}
+				</span>
 				<span
-					class="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+					class="rounded-md bg-[#20406A]/8 px-2 py-0.5 text-[11px] font-medium text-[#20406A] dark:bg-sky-500/15 dark:text-sky-300"
 				>
 					{$i18n.t('The last gate before the draft is handed in')}
 				</span>
 			</div>
-			<div class="mt-1.5 text-xs leading-relaxed text-gray-600 dark:text-gray-300">
+			<div class="mt-1 text-xs leading-relaxed text-[#4A596D] dark:text-gray-300">
 				{$i18n.t(
 					'The student is stopped at submit: an AI reader who is not convinced points at specific sentences and asks why. Only after answering can the draft go in. It asks; it never hands over the sentence.'
 				)}
@@ -94,42 +96,42 @@
 					disabled={disabled || !configurable}
 				/>
 				<span
-					class="absolute inset-0 rounded-full bg-gray-300 transition-colors peer-checked:bg-gray-900 dark:bg-gray-600 dark:peer-checked:bg-gray-100"
+					class="absolute inset-0 rounded-full bg-gray-300 transition-colors peer-checked:bg-[#20406A] dark:bg-gray-600 dark:peer-checked:bg-sky-400"
 				></span>
 				<span
-					class="absolute left-0.5 size-4 rounded-full bg-white transition-transform peer-checked:translate-x-4 dark:bg-gray-300 dark:peer-checked:bg-gray-900"
+					class="absolute left-0.5 size-4 rounded-full bg-white transition-transform peer-checked:translate-x-4 dark:bg-gray-900"
 				></span>
 			</span>
-			<span class="text-xs font-medium text-gray-700 dark:text-gray-200">
+			<span class="text-xs font-medium text-[#253448] dark:text-gray-200">
 				{enabled ? $i18n.t('On') : $i18n.t('Off')}
 			</span>
 		</label>
 	</div>
 
 	<!-- 和辅导风格是两件事，两个控件被评分维度隔开了，说明必须自带对比。 -->
-	<div class="mt-2 pl-12 text-xs text-gray-400 dark:text-gray-500">
+	<div class="mt-1.5 pl-11 text-[11px] text-[#647084] dark:text-gray-400">
 		{$i18n.t(
 			'Coaching style decides how much help the student gets while writing. This one is separate, and only runs at the moment of submitting.'
 		)}
 	</div>
 
 	{#if !configurable}
-		<div class="mt-3 pl-12 text-xs text-amber-600 dark:text-amber-400">
+		<div class="mt-2 pl-11 text-xs text-amber-700 dark:text-amber-400">
 			{$i18n.t('Add rubric criteria first, then you can turn on the read-through.')}
 		</div>
 	{:else if enabled}
-		<div class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-700">
+		<div class="mt-3 border-t border-[#E5DEC9] pt-3 dark:border-gray-700">
 			<div class="grid gap-4 sm:grid-cols-[auto_1fr] sm:gap-6">
 				<div>
-					<div class="mb-2 text-xs font-medium text-gray-700 dark:text-gray-300">
+					<div class="mb-1.5 text-xs font-medium text-[#4A596D] dark:text-gray-300">
 						{$i18n.t('Rounds of questioning')}
 					</div>
-					<div class="flex flex-wrap gap-2">
+					<div class="flex flex-wrap gap-1.5">
 						{#each ROUND_CHOICES as choice}
 							<button
 								type="button"
 								aria-pressed={rounds === choice}
-								class={eduSegmentClass(rounds === choice)}
+								class={rwChoiceClass(rounds === choice, true)}
 								{disabled}
 								on:click={() => (rounds = choice)}
 							>
@@ -137,21 +139,21 @@
 							</button>
 						{/each}
 					</div>
-					<div class="mt-2 text-xs text-gray-400 dark:text-gray-500">
+					<div class="mt-1.5 text-[11px] text-[#647084] dark:text-gray-400">
 						{$i18n.t("Every round has to be answered in the student's own words.")}
 					</div>
 				</div>
 
 				<div>
-					<div class="mb-2 text-xs font-medium text-gray-700 dark:text-gray-300">
+					<div class="mb-1.5 text-xs font-medium text-[#4A596D] dark:text-gray-300">
 						{$i18n.t('Press on these rubric criteria (up to {{max}})', { max: MAX_FOCUS })}
 					</div>
-					<div class="flex flex-wrap gap-2">
+					<div class="flex flex-wrap gap-1.5">
 						{#each usableCriteria as criterion (criterion.key)}
 							<button
 								type="button"
 								aria-pressed={focusKeys.includes(criterion.key)}
-								class={eduSegmentClass(focusKeys.includes(criterion.key))}
+								class={rwChoiceClass(focusKeys.includes(criterion.key), true)}
 								disabled={disabled ||
 									(!focusKeys.includes(criterion.key) && focusKeys.length >= MAX_FOCUS)}
 								on:click={() => toggleFocus(criterion.key)}
@@ -161,11 +163,11 @@
 						{/each}
 					</div>
 					{#if focusKeys.length === 0}
-						<div class="mt-2 text-xs text-rose-600 dark:text-rose-400">
+						<div class="mt-1.5 text-xs text-rose-600 dark:text-rose-400">
 							{$i18n.t('Pick at least one criterion for the reader to press on.')}
 						</div>
 					{:else}
-						<div class="mt-2 text-xs text-gray-400 dark:text-gray-500">
+						<div class="mt-1.5 text-[11px] text-[#647084] dark:text-gray-400">
 							{$i18n.t('What the reader presses on is what you will be grading.')}
 						</div>
 					{/if}
@@ -174,7 +176,7 @@
 
 			{#if focusKeys.length > 0}
 				<div
-					class="mt-4 rounded-xl bg-white px-3 py-2 text-xs text-gray-600 dark:bg-gray-850 dark:text-gray-300"
+					class="mt-3 rounded-lg border border-[#E5EAF0] bg-white px-3 py-2 text-xs text-[#253448] dark:border-gray-700 dark:bg-gray-850 dark:text-gray-200"
 				>
 					{$i18n.t(
 						'Students will face {{rounds}} rounds of questions on {{focus}} before the draft goes in.',

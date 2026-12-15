@@ -69,7 +69,7 @@
 	import AdminViewSelector from './Models/AdminViewSelector.svelte';
 	import TagSelector from '$lib/components/workspace/common/TagSelector.svelte';
 
-	type ModelListItem = { id: string; name?: string };
+	type ModelListItem = { id: string; name?: string; display_name?: string };
 
 	let shiftKey = false;
 
@@ -318,7 +318,10 @@
 				if (baseModel) {
 					return {
 						...m,
-						...baseModel
+						...baseModel,
+						display_name: m.display_name ?? (baseModel.name && m.name && baseModel.name !== m.name
+							? `${baseModel.name}（${m.name}）`
+							: baseModel.name)
 					};
 				} else {
 					return {
@@ -1151,7 +1154,7 @@
 											<div
 												class="flex min-w-0 items-center gap-1.5 text-[0.8125rem] font-normal leading-4"
 											>
-												<span class="min-w-0 truncate">{model.name}</span>
+												<span class="min-w-0 truncate">{model.display_name ?? model.name}</span>
 
 												<span
 													class="shrink-0 text-[0.6875rem] font-normal leading-4 {modelAccessClass(

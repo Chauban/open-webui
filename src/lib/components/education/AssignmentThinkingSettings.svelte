@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
 
-	import { eduSegmentClass } from '$lib/components/education/styles';
 	import type { ThinkingControl, ThinkingSetting } from '$lib/apis/education';
+	import { RW_LABEL, rwChoiceClass } from '$lib/components/education/authoring-styles';
 	import { THINKING_SETTINGS, THINKING_SETTING_TEXT } from '$lib/utils/ai-steps';
 
 	const i18n = getContext('i18n');
@@ -29,13 +29,13 @@
 	];
 </script>
 
-<div data-testid="assignment-thinking">
-	<div class="mb-2 text-sm font-semibold">{$i18n.t('AI thinking in the coaching chat')}</div>
+<div data-testid="assignment-thinking" class="space-y-1.5">
+	<div class={RW_LABEL}>{$i18n.t('AI thinking in the coaching chat')}</div>
 	<div class="flex flex-wrap gap-2">
 		{#each options as option}
 			<button
 				type="button"
-				class={eduSegmentClass(value === option.key)}
+				class={rwChoiceClass(value === option.key)}
 				{disabled}
 				on:click={() => (value = option.key)}
 			>
@@ -43,18 +43,23 @@
 			</button>
 		{/each}
 	</div>
-	<div class="mt-2 text-xs text-gray-400">
+	<div class="text-xs text-[#647084] dark:text-gray-400">
 		{$i18n.t(
 			'Coaching chat only. The first read, follow-up review, reader check and image parsing follow the administrator’s settings.'
 		)}
 	</div>
 
 	{#if control === 'student'}
-		<label class="mt-3 flex items-start gap-2 text-sm">
-			<input type="checkbox" class="mt-0.5" bind:checked={studentsChoose} {disabled} />
+		<label class="mt-2 flex items-start gap-2 text-xs text-[#253448] dark:text-gray-200">
+			<input
+				type="checkbox"
+				class="mt-0.5 accent-[#20406A]"
+				bind:checked={studentsChoose}
+				{disabled}
+			/>
 			<span>
-				{$i18n.t('Let students switch thinking off')}
-				<span class="block text-xs text-gray-400">
+				<span class="font-medium">{$i18n.t('Let students switch thinking off')}</span>
+				<span class="block text-[#647084] dark:text-gray-400">
 					{$i18n.t(
 						'Students get a switch in the chat: on uses the level above, off answers without thinking. Each reply records which one was used.'
 					)}

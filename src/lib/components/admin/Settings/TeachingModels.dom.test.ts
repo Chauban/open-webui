@@ -1,57 +1,33 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { readable, writable } from 'svelte/store';
+import { readable } from 'svelte/store';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { teachingApi } from '$lib/apis/education/teaching';
-import { models } from '$lib/stores';
 import TeachingModels from './TeachingModels.svelte';
 
 vi.mock('$lib/apis/education/teaching', () => ({ teachingApi: vi.fn() }));
-vi.mock('$lib/stores', () => ({ models: writable([]) }));
-
-const publicGrant = { principal_type: 'user', principal_id: '*', permission: 'read' };
-const publicModel = {
-	id: 'public-model',
-	name: '公开模型',
-	owned_by: 'openai' as const,
-	external: false,
-	info: { is_active: true, access_grants: [publicGrant] }
-};
+const publicModel = { id: 'public-model', name: '公开模型' };
 const context = new Map([['i18n', readable({ t: (key: string) => key })]]);
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(teachingApi).mockResolvedValue({
 		snapshot: 'snapshot',
+		options: [publicModel],
 		assignments: [],
 		policy: { model_ids: ['public-model', 'private-model'], recommended_model_id: 'private-model' }
 	});
 });
 afterEach(cleanup);
 
-test('只展示已公开且启用的普通模型，不把个人或组共享当作公开', () => {
-	const excluded = [
-		{ id: 'private-model', info: { access_grants: [] } },
-		{ id: 'unconfigured', info: undefined },
-		{ id: 'shared-user', info: { access_grants: [{ ...publicGrant, principal_id: 'teacher' }] } },
-		{ id: 'shared-group', info: { access_grants: [{ ...publicGrant, principal_type: 'group' }] } },
-		{ id: 'write-only', info: { access_grants: [{ ...publicGrant, permission: 'write' }] } },
-		{ id: 'disabled', info: { ...publicModel.info, is_active: false } },
-		{ id: 'arena', owned_by: 'arena' },
-		{ id: 'pipe', pipe: {} },
-		{ id: 'pipeline', pipeline: {} }
-	];
-	models.set([
-		publicModel,
-		...excluded.map((model) => ({ ...publicModel, name: model.id, ...model }))
-	] as any);
+test('已授权但当前不可选的模型始终列出，即使没有关联作业', async () => {
 	render(TeachingModels, { context });
+	await screen.findByText('private-model');
 	expect(screen.getAllByRole('checkbox')).toHaveLength(1);
 	expect(screen.getByRole('checkbox', { name: '公开模型' })).toBeTruthy();
 });
 
 test('推荐列表及保存内容排除非公开的已选项', async () => {
-	models.set([publicModel] as any);
 	render(TeachingModels, { context });
 	await vi.waitFor(() => {
 		expect((screen.getByRole('checkbox', { name: '公开模型' }) as HTMLInputElement).checked).toBe(
@@ -69,23 +45,12 @@ test('推荐列表及保存内容排除非公开的已选项', async () => {
 		model_ids: ['public-model'],
 		recommended_model_id: 'public-model'
 	});
-
-	models.set([{ ...publicModel, info: { is_active: true, access_grants: [] } }] as any);
-	await vi.waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull());
-	expect(select.value).toBe('');
-	await fireEvent.click(screen.getByRole('button', { name: '保存教学模型' }));
-	expect(teachingApi).toHaveBeenLastCalledWith('/admin/teaching-models', 'PUT', {
-		expected_snapshot: 'snapshot',
-		replacements: {},
-		model_ids: [],
-		recommended_model_id: null
-	});
 });
 
 test('停用在用模型须指定替代项；仅调整推荐不会替换作业', async () => {
-	models.set([publicModel, { ...publicModel, id: 'next', name: '新模型' }] as any);
 	vi.mocked(teachingApi).mockResolvedValue({
 		snapshot: 'before',
+		options: [publicModel, { id: 'next', name: '新模型' }],
 		policy: { model_ids: ['public-model', 'next'], recommended_model_id: 'next' },
 		assignments: [{ id: 'a', classroom: '16班', title: '论证', model_id: 'public-model' }]
 	});
@@ -106,9 +71,10 @@ test('停用在用模型须指定替代项；仅调整推荐不会替换作业',
 	});
 });
 
-test('没有公开模型时说明应先到模型设置公开', () => {
-	models.set([]);
+test('没有公开模型时说明应先到模型设置公开', async () => {
+	vi.mocked(teachingApi).mockResolvedValue({ options: [], assignments: [], snapshot: 'empty', policy: { model_ids: ['missing'] } });
 	render(TeachingModels, { context });
+	await screen.findByText('missing');
 	expect(screen.queryByRole('checkbox')).toBeNull();
 	expect(
 		screen.getByText('No public models available. Make a model public in Model Settings first.')

@@ -18,7 +18,7 @@ from open_webui.test.apps.webui.routers.test_revision_coaching import setup, DRA
 education_client = base_education_client
 
 
-@pytest.mark.parametrize('mode', ['from_scratch', 'revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['from_scratch', 'revise_argument'])
 def test_workspace_state_matches_independent_reads_and_session_route(education_client, mode):
     client, teacher, _, student, _, sessions = education_client
     assignment, sid, _ = setup(client, teacher, student, mode=mode)

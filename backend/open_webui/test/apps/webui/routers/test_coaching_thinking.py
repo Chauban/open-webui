@@ -179,7 +179,9 @@ def test_ai_settings_card_shows_what_applies_now(education_client):
         'quirks': [],
     }
     # 管理员指定的模型连同名称显示;指定的已被删掉时标出,这一步回落到学生选的模型
-    assert (rows['class_insight']['model_name'], rows['class_insight']['model_available']) == ('Insight', True)
+    assert rows['class_insight']['model_id'] == 'insight-model'
+    assert rows['class_insight']['model_name'] == 'Insight（insight-model）'
+    assert rows['class_insight']['model_available'] is True
     assert (rows['reader_check']['model_id'], rows['reader_check']['model_available']) == ('gone-model', False)
     assert (rows['first_read']['control'], rows['first_read']['thinking']) == ('admin', 'high')
     assert rows['image_parsing']['thinking'] == 'off'

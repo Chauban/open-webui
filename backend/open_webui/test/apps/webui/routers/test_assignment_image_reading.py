@@ -48,7 +48,7 @@ def switch(client, teacher, student, assignment, enabled):
     return result.json()
 
 
-@pytest.mark.parametrize('mode', ['from_scratch', 'revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['from_scratch', 'revise_argument'])
 @pytest.mark.parametrize('extension', ['docx', 'pdf'])
 def test_default_off_keeps_originals_and_never_resolves_a_vision_model(
     education_client, storage, monkeypatch, mode, extension
@@ -86,7 +86,7 @@ def test_default_off_keeps_originals_and_never_resolves_a_vision_model(
         assert any('第42页' in block['text'] for block in material['blocks'] if block['kind'] == 'footnote')
 
 
-@pytest.mark.parametrize('mode', ['from_scratch', 'revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['from_scratch', 'revise_argument'])
 def test_only_assignment_teacher_can_toggle_and_snapshot_setting_is_immutable(education_client, monkeypatch, mode):
     client, teacher, other_teacher, student, _, factory = education_client
     assignment, sid, _ = setup(client, teacher, student, mode)
@@ -122,7 +122,7 @@ def test_only_assignment_teacher_can_toggle_and_snapshot_setting_is_immutable(ed
         )
 
 
-@pytest.mark.parametrize('mode', ['revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['revise_argument'])
 def test_turning_off_excludes_prior_transcription_without_rewriting_evidence(
     education_client, storage, vision, monkeypatch, mode
 ):

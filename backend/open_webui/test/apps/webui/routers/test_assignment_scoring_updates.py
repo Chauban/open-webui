@@ -36,7 +36,7 @@ def grade(config, value):
     }
 
 
-@pytest.mark.parametrize('mode', ['from_scratch', 'revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['from_scratch', 'revise_argument'])
 @pytest.mark.parametrize('initial_mode', ['dimensions', 'total'])
 def test_pending_uses_new_scoring_and_published_grades_keep_their_standard(education_client, monkeypatch, mode, initial_mode):
     client, teacher, _, student, _, factory = education_client
@@ -101,7 +101,7 @@ def test_pending_uses_new_scoring_and_published_grades_keep_their_standard(educa
 
 def test_scoring_change_clears_incompatible_draft_scores_and_keeps_comments(education_client, monkeypatch):
     client, teacher, _, student, _, _ = education_client
-    assignment, sid, _ = setup(client, teacher, student, mode='revise_draft', scoring='total')
+    assignment, sid, _ = setup(client, teacher, student, mode='revise_argument', scoring='total')
     complete_first_read(client, sid, monkeypatch)
     submitted = submit(client, assignment, sid).json()
     UserContext.current_user = teacher
@@ -128,7 +128,7 @@ def test_scoring_change_clears_incompatible_draft_scores_and_keeps_comments(educ
 
 def test_scoring_update_keeps_validation_permissions_and_other_locks(education_client, monkeypatch):
     client, teacher, other_teacher, student, _, _ = education_client
-    assignment, sid, _ = setup(client, teacher, student, mode='revise_draft')
+    assignment, sid, _ = setup(client, teacher, student, mode='revise_argument')
     complete_first_read(client, sid, monkeypatch)
     assert submit(client, assignment, sid).status_code == 200
     url = f'/api/v1/assignments/{assignment["id"]}'
@@ -148,14 +148,13 @@ def test_scoring_update_keeps_validation_permissions_and_other_locks(education_c
 def test_populated_scoring_migration_preserves_original_grades_and_evidence(education_client, monkeypatch, mode):
     import json
 
-    import open_webui.env as env
-    from alembic import command
-    from alembic.config import Config
-    from open_webui.test.util.database import BACKEND_ROOT, _run_migrations
-    from sqlalchemy import text
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from open_webui.migrations.versions import c9e1a3b587d0_review_scoring_config as scoring_migration
+    from sqlalchemy import inspect, text
 
     client, teacher, _, student, _, factory = education_client
-    assignment, sid, _ = setup(client, teacher, student, mode='revise_draft', scoring=mode)
+    assignment, sid, _ = setup(client, teacher, student, mode='revise_argument', scoring=mode)
     complete_first_read(client, sid, monkeypatch)
     submitted = submit(client, assignment, sid).json()
     UserContext.current_user = teacher
@@ -170,19 +169,15 @@ def test_populated_scoring_migration_preserves_original_grades_and_evidence(educ
     assert client.patch(f'/api/v1/assignments/{assignment["id"]}', json=scoring('total', 200)).status_code == 200
     with factory() as db:
         engine = db.get_bind()
-        url = engine.url.render_as_string(hide_password=False)
         before = dict(db.execute(text('SELECT * FROM submission_review_event')).mappings().one())
         evidence = dict(db.execute(text('SELECT * FROM profile_evidence_snapshot')).mappings().one())
         stats = db.get(Submission, submitted['submission_id']).stats_json
-    config = Config(str(BACKEND_ROOT / 'open_webui' / 'alembic.ini'))
-    config.set_main_option('script_location', str(BACKEND_ROOT / 'open_webui' / 'migrations'))
-    original = env.DATABASE_URL
-    env.DATABASE_URL = url
-    try:
-        command.downgrade(config, 'b8d0f2a476c9')
-    finally:
-        env.DATABASE_URL = original
-    _run_migrations(url)
+    # Exercise only the scoring migration. Later revisions irreversibly remove assignment types.
+    with engine.begin() as connection, Operations.context(MigrationContext.configure(connection)):
+        scoring_migration.downgrade()
+        for table in ('submission_review', 'submission_review_event'):
+            assert 'scoring_config' not in {column['name'] for column in inspect(connection).get_columns(table)}
+        scoring_migration.upgrade()
     with factory() as db:
         after = dict(db.execute(text('SELECT * FROM submission_review_event')).mappings().one())
         assert json.loads(after.pop('scoring_config')) == json.loads(before.pop('scoring_config'))
@@ -202,7 +197,7 @@ def test_round_progress_only_compares_scores_under_the_same_standard(education_c
     from open_webui.models.config import Config
 
     client, teacher, _, student, _, _ = education_client
-    assignment, sid, _ = setup(client, teacher, student, mode='revise_draft', scoring='total')
+    assignment, sid, _ = setup(client, teacher, student, mode='revise_argument', scoring='total')
     complete_first_read(client, sid, monkeypatch)
     first = submit(client, assignment, sid).json()
     UserContext.current_user = teacher

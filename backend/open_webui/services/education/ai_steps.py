@@ -172,6 +172,14 @@ class StepModel(BaseModel):
     fixed: bool
 
 
+async def staff_step_models(request, user):
+    from open_webui.utils.model_identity import default_model_names, staff_model_label
+
+    models = await available_models(request, user)
+    defaults = default_model_names(request)
+    return {mid: {**model, 'name': staff_model_label(model, defaults)} for mid, model in models.items()}
+
+
 async def available_models(request, user) -> dict:
     # 模型列表是进程内缓存，重启后要等有人请求过才会填上，与对话接口一样先补一次。
     if not request.app.state.MODELS:
@@ -195,7 +203,7 @@ async def describe_image_parsing_model(
     model_id = getattr(policy, step).model
     if not model_id:
         return None
-    model = (await available_models(request, user)).get(model_id)
+    model = (await staff_step_models(request, user)).get(model_id)
     capabilities = ((model or {}).get('info') or {}).get('meta', {}).get('capabilities') or {}
     return ImageParsingModelView(
         id=model_id,

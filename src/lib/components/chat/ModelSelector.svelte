@@ -83,7 +83,7 @@
 						placeholder={$i18n.t('Select a model')}
 						items={$models.map((model) => ({
 							value: model.id,
-							label: model.name,
+							label: model.display_name ?? model.name,
 							model: model
 						}))}
 						{pinModelHandler}

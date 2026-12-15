@@ -125,7 +125,7 @@ test.each(['title', 'score', 'image'])(
 		);
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		expect(screen.getByText(/最近修改说明/)).toBeTruthy();
-		await fireEvent.input(screen.getByPlaceholderText('Academic Argument 1'), {
+		await fireEvent.input(screen.getByLabelText('Assignment title'), {
 			target: { value: '另一次修改' }
 		});
 		await fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));

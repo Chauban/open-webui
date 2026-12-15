@@ -6,13 +6,13 @@ import type { AssignmentDraft } from '$lib/utils/assignment-form';
 import type { TeachingConfig } from '$lib/apis/education';
 import TeachingPreparationPanel from './TeachingPreparationPanel.svelte';
 
-const api = vi.hoisted(() => vi.fn());
+const { api, gotoMock } = vi.hoisted(() => ({ api: vi.fn(), gotoMock: vi.fn(async () => {}) }));
 vi.mock('$app/stores', async () => ({
 	page: (await import('svelte/store')).readable({
 		url: new URL('http://localhost/teacher/assignments/new')
 	})
 }));
-vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}), replaceState: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: gotoMock, replaceState: vi.fn() }));
 vi.mock('$lib/stores', async () => ({
 	user: (await import('svelte/store')).readable({ id: 'teacher-1' })
 }));
@@ -61,6 +61,7 @@ beforeEach(() => {
 	saved = undefined;
 	failSave = failPublish = searchAvailable = false;
 	api.mockReset();
+	gotoMock.mockReset();
 	api.mockImplementation(async (path, method, body) => {
 		if (path === '/teacher/teaching-models')
 			return {
@@ -123,7 +124,7 @@ test('只打开页面不建立空草稿，首次编辑自动保存且不发布',
 	expect(api.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(0);
 	await editPrompt();
 	expect(localStorage.length).toBe(1);
-	await screen.findByText('已自动保存');
+	await screen.findByText('已自动保存草稿');
 	expect(saved.payload.ai.prompt).toBe('教师新提示词');
 	expect(saved.payload.assignment.due_at).toBeNull();
 	expect(api.mock.calls.some(([path]) => path.endsWith('/publish'))).toBe(false);
@@ -135,13 +136,13 @@ test('提示词和模型未填也自动保存，试教时才校验', async () =>
 	await ready();
 	await editPrompt('');
 	await fireEvent.change(screen.getByLabelText('本次作业的辅导模型'), { target: { value: '' } });
-	await screen.findByText('已自动保存');
+	await screen.findByText('已自动保存草稿');
 	expect(saved.payload.ai.prompt).toBe('');
 	expect(saved.payload.ai.model_id).toBe('');
-	await fireEvent.click(screen.getByRole('button', { name: '用样稿试教' }));
+	await fireEvent.click(screen.getByRole('button', { name: '进入试教工作台' }));
 	expect(screen.getByRole('alert').textContent).toContain('请填写辅导提示词。');
 	expect(screen.getByRole('alert').textContent).toContain('请选择本次作业的辅导模型。');
-	expect(api.mock.calls.some(([path]) => path === '/teacher/teaching-trials')).toBe(false);
+	expect(gotoMock).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -165,11 +166,12 @@ test.each([
 	show({ draft: { ...structuredClone(draft), ...fields } });
 	await ready();
 	await editPrompt();
-	await screen.findByText('已自动保存');
-	await fireEvent.click(screen.getByRole('button', { name: '用样稿试教' }));
+	await screen.findByText('已自动保存草稿');
+	await fireEvent.click(screen.getByRole('button', { name: '进入试教工作台' }));
 	await waitFor(() =>
-		expect(api.mock.calls.some(([path]) => path === '/teacher/teaching-trials')).toBe(true)
+		expect(gotoMock).toHaveBeenCalledWith(`/teacher/preparations/${saved.id}/trial`)
 	);
+	expect(api.mock.calls.some(([path]) => path === '/teacher/teaching-trials')).toBe(false);
 	expect(api.mock.calls.some(([path]) => path.endsWith('/publish'))).toBe(false);
 });
 
@@ -180,7 +182,7 @@ test('发布必须确认，自动保存不会撤销对当前内容的确认', as
 	expect(button.disabled).toBe(true);
 	await editPrompt();
 	await confirmPublish();
-	await screen.findByText('已自动保存');
+	await screen.findByText('已自动保存草稿');
 	expect(button.disabled).toBe(false);
 	failPublish = true;
 	await fireEvent.click(button);
@@ -218,7 +220,7 @@ test('保存失败保留输入和本地备份，不用旧配置试教', async ()
 	await ready();
 	failSave = true;
 	await editPrompt('断网前的修改');
-	await fireEvent.click(screen.getByRole('button', { name: '用样稿试教' }));
+	await fireEvent.click(screen.getByRole('button', { name: '进入试教工作台' }));
 	await screen.findByText('自动保存失败');
 	expect((screen.getByLabelText('你希望 AI 怎样辅导学生') as HTMLTextAreaElement).value).toBe(
 		'断网前的修改'
@@ -226,10 +228,10 @@ test('保存失败保留输入和本地备份，不用旧配置试教', async ()
 	expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!).payload.ai.prompt).toBe(
 		'断网前的修改'
 	);
-	expect(api.mock.calls.some(([path]) => path === '/teacher/teaching-trials')).toBe(false);
+	expect(gotoMock).not.toHaveBeenCalled();
 	failSave = false;
 	await fireEvent.click(screen.getByRole('button', { name: '重试保存' }));
-	await screen.findByText('已自动保存');
+	await screen.findByText('已自动保存草稿');
 });
 
 test('正式发布前保存失败不会发布旧稿', async () => {
@@ -263,15 +265,18 @@ test('发布前保存期间再编辑不会发布未经确认的新内容', async
 	expect(saved.payload.assignment.due_at).toBe(new Date('2026-12-03T23:59').getTime() / 1000);
 });
 
-test.each(['from_scratch', 'revise_draft'] as const)(
-	'普通作业 %s 也自动保存完整表单',
-	async (taskMode) => {
+test.each([
+	['from_scratch', false],
+	['revise_argument', true]
+] as const)(
+	'%s 自动保存完整作业表单',
+	async (taskMode, supportsTrial) => {
 		const view = show({
 			draft: { ...draft, taskMode },
 			template: { ...template, task_mode: taskMode }
 		});
 		await ready();
-		expect(screen.queryByRole('button', { name: '用样稿试教' })).toBeNull();
+		expect(Boolean(screen.queryByRole('button', { name: '进入试教工作台' }))).toBe(supportsTrial);
 		await view.rerender({
 			draft: {
 				...draft,
@@ -284,7 +289,7 @@ test.each(['from_scratch', 'revise_draft'] as const)(
 				studentsChooseThinking: true
 			}
 		});
-		await screen.findByText('已自动保存');
+		await screen.findByText('已自动保存草稿');
 		expect(saved.payload.assignment.title).toBe('普通作业草稿');
 		expect(saved.payload.assignment.image_reading_enabled).toBe(true);
 		expect(saved.payload.assignment.challenge_rounds).toBe(2);
@@ -300,7 +305,7 @@ test('资料搜索仅管理员开放时出现，开关自动保存不改提示�
 	show();
 	await ready();
 	await fireEvent.click(screen.getByRole('checkbox', { name: '允许按需搜索资料' }));
-	await screen.findByText('已自动保存');
+	await screen.findByText('已自动保存草稿');
 	expect(saved.payload.ai.web_search).toBe(true);
 	expect(saved.payload.ai.prompt).toBe(template.prompt);
 });
@@ -310,7 +315,7 @@ test('应用新版本仍需要调整说明与明确确认', async () => {
 	await screen.findByRole('button', { name: '应用新版本' });
 	expect(screen.getByText('Describe the teaching change')).toBeTruthy();
 	await editPrompt();
-	await screen.findByText('已自动保存');
+	await screen.findByText('已自动保存草稿');
 	expect(api.mock.calls.some(([path]) => path.endsWith('/publish'))).toBe(false);
 	await fireEvent.input(screen.getByLabelText('修改说明（必填）'), {
 		target: { value: '调整证据阅读方式' }
@@ -348,7 +353,7 @@ test('模型不支持思考时初始化不生成空草稿', async () => {
 	});
 	show();
 	await ready();
-	expect(screen.getByRole('status').textContent).toBe('编辑后自动保存草稿，仅自己可见。');
+	expect(screen.getByRole('status').textContent?.trim()).toBe('编辑后自动保存草稿，仅自己可见。');
 	expect(localStorage.length).toBe(0);
 });
 
@@ -379,10 +384,10 @@ test('恢复已有草稿保留提示词与试教覆盖，班级截止修改不�
 	expect((screen.getByLabelText('你希望 AI 怎样辅导学生') as HTMLTextAreaElement).value).toBe(
 		'已保存原文'
 	);
-	expect(screen.getByText(/first_read/)).toBeTruthy();
+	expect(screen.getByText(/当前配置已试教：初次阅读/)).toBeTruthy();
 	await view.rerender({ draft: complete(), selectedClassroomIds: new Set(['c']) });
-	await screen.findByText('已自动保存');
-	expect(screen.getByText(/first_read/)).toBeTruthy();
+	await screen.findByText('已自动保存草稿');
+	expect(screen.getByText(/当前配置已试教：初次阅读/)).toBeTruthy();
 	await editPrompt('另一种辅导方式');
-	expect(screen.queryByText(/first_read/)).toBeNull();
+	expect(screen.queryByText(/当前配置已试教：初次阅读/)).toBeNull();
 });

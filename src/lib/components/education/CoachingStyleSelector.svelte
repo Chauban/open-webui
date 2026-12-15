@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
 
-	import { eduSegmentClass } from '$lib/components/education/styles';
 	import type { CoachingStyle } from '$lib/apis/education';
+	import { RW_LABEL, rwChoiceClass } from '$lib/components/education/authoring-styles';
 
 	const i18n = getContext('i18n');
 
@@ -31,13 +31,13 @@
 	$: activeHint = styles.find((style) => style.key === value)?.hint ?? '';
 </script>
 
-<div>
-	<div class="mb-2 text-sm font-semibold">{$i18n.t('AI Coaching Style')}</div>
+<div class="space-y-1.5">
+	<div class={RW_LABEL}>{$i18n.t('AI Coaching Style')}</div>
 	<div class="flex flex-wrap gap-2">
 		{#each styles as style}
 			<button
 				type="button"
-				class={eduSegmentClass(value === style.key)}
+				class={rwChoiceClass(value === style.key)}
 				{disabled}
 				on:click={() => (value = style.key)}
 			>
@@ -45,5 +45,5 @@
 			</button>
 		{/each}
 	</div>
-	<div class="mt-2 text-xs text-gray-400">{$i18n.t(activeHint)}</div>
+	<div class="text-xs text-[#647084] dark:text-gray-400">{$i18n.t(activeHint)}</div>
 </div>

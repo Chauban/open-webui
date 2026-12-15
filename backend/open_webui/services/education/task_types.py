@@ -2,17 +2,11 @@
 
 from typing import Literal
 
-TaskMode = Literal['from_scratch', 'revise_draft', 'revise_argument']
+TaskMode = Literal['from_scratch', 'revise_argument']
 TASK_TYPES = {
     'from_scratch': {'label': '从零写作', 'requires_baseline': False, 'revision_coaching': False, 'reader_check': True},
-    'revise_draft': {
-        'label': '修订初稿（文献综述）',
-        'requires_baseline': True,
-        'revision_coaching': True,
-        'reader_check': False,
-    },
     'revise_argument': {
-        'label': '修订初稿（段落论证）',
+        'label': '初稿修订',
         'requires_baseline': True,
         'revision_coaching': True,
         'reader_check': False,

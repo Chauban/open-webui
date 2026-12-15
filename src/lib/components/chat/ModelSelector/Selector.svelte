@@ -286,7 +286,7 @@
 		items.map((item) => {
 			const _item = {
 				...item,
-				modelName: item.model?.name,
+				modelName: item.label,
 				tags: (item.model?.tags ?? []).map((tag) => tag.name).join(' '),
 				desc: item.model?.info?.meta?.description
 			};
@@ -304,7 +304,7 @@
 				items.map((item) => {
 					const _item = {
 						...item,
-						modelName: item.model?.name,
+						modelName: item.label,
 						tags: (item.model?.tags ?? []).map((tag) => tag.name).join(' '),
 						desc: item.model?.info?.meta?.description
 					};

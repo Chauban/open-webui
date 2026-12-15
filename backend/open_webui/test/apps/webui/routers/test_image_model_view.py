@@ -33,7 +33,7 @@ education_client = base_client
                     'info': {'meta': {'capabilities': {'vision': True}, 'api_key': 'SHOULD_NOT_LEAK'}},
                 }
             },
-            {'id': 'vision', 'name': '图片模型', 'available': True},
+            {'id': 'vision', 'name': '图片模型（vision）', 'available': True},
         ),
         (
             'deleted',

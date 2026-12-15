@@ -76,6 +76,15 @@ def test_current_requirements_replace_prior_requirements_without_change_instruct
         assert '要求版本' not in prompt
 
 
+def configure_public_model(model_id, owner_id):
+    from open_webui.models.models import ModelForm, Models
+
+    form = ModelForm(id=model_id, name=model_id, params={}, meta={'capabilities': {'reasoning': True}},
+                     access_grants=[{'principal_type': 'user', 'principal_id': '*', 'permission': 'read'}])
+    if not asyncio.run(Models.get_model_by_id(model_id)):
+        assert asyncio.run(Models.insert_new_model(form, owner_id))
+
+
 def setup(client, teacher, student, mode='revise_argument', scoring='dimensions', questions=None, image_reading=False):
     UserContext.current_user = teacher
     classroom = client.post('/api/v1/classrooms', json={'name': '隔离修订验收'}).json()['classroom']
@@ -92,7 +101,8 @@ def setup(client, teacher, student, mode='revise_argument', scoring='dimensions'
         reflection_questions=questions or [],
     )
     if mode == 'revise_argument':
-        client.app.state.MODELS = {'isolated-model': {'id': 'isolated-model', 'info': {'meta': {'capabilities': {'reasoning': True}}}}}
+        configure_public_model('isolated-model', teacher.id)
+        client.app.state.MODELS = {'isolated-model': {'id': 'isolated-model', 'info': {'access_grants': [{'principal_type': 'user', 'principal_id': '*', 'permission': 'read'}], 'meta': {'capabilities': {'reasoning': True}}}}}
         client.app.state.OPENAI_MODELS = {}
         asyncio.run(Config.upsert({'education.teaching_models': {'model_ids': ['isolated-model'], 'recommended_model_id': 'isolated-model'}}))
         template = client.get('/api/v1/teacher/assignment-defaults').json()['teaching_configs'][mode]
@@ -147,7 +157,7 @@ def model_stub(monkeypatch, feedback=None, *, text=None):
         }
 
     async def available(*args, **kwargs):
-        return {'isolated-model': {'info': {'meta': {'capabilities': {'reasoning': True}}}}}
+        return {'isolated-model': {'info': {'access_grants': [{'principal_type': 'user', 'principal_id': '*', 'permission': 'read'}], 'meta': {'capabilities': {'reasoning': True}}}}}
 
     monkeypatch.setattr(readings, 'available_models', available)
     monkeypatch.setattr(readings, 'resolve_step_model', resolve)
@@ -182,11 +192,11 @@ def test_authorization_create_copy_switch_and_revoke_existing(education_client):
         == 200
     )
     assert (
-        client.patch(f'/api/v1/assignments/{assignment["id"]}', json={'task_mode': 'revise_draft'}).status_code == 403
+        client.patch(f'/api/v1/assignments/{assignment["id"]}', json={'task_mode': 'from_scratch'}).status_code == 403
     )
 
 
-@pytest.mark.parametrize('mode', ['revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['revise_argument', 'revise_argument'])
 @pytest.mark.parametrize('state', ['no_read', 'failed', 'unresolved', 'no_changes'])
 def test_revision_submission_requires_completed_first_read(education_client, monkeypatch, mode, state):
     client, teacher, _, student, _, factory = education_client
@@ -223,21 +233,29 @@ def test_cancelled_literature_first_read_releases_draft_for_retry(education_clie
     from types import SimpleNamespace
 
     client, teacher, _, student, _, factory = education_client
-    assignment, sid, _ = setup(client, teacher, student, mode='revise_draft')
+    assignment, sid, _ = setup(client, teacher, student, mode='revise_argument')
     model_stub(monkeypatch)
 
     async def cancelled(*args, **kwargs):
         raise asyncio.CancelledError()
 
-    monkeypatch.setattr(readings, 'call_step_model', cancelled)
+    monkeypatch.setattr('open_webui.services.education.teaching_runtime.execute', cancelled)
+    monkeypatch.setattr('open_webui.services.education.teaching_runtime.get_db_context', factory)
     with factory() as db:
         session = Education.get_writing_session_by_id(sid, db=db)
         current = Education.get_assignment_by_id(assignment['id'], db=db)
         with pytest.raises(asyncio.CancelledError):
-            asyncio.run(readings.read_revision(
-                SimpleNamespace(state=SimpleNamespace()), student, session, current,
-                readings.ReadingRequest(purpose='first_read'), db, [],
-            ))
+            asyncio.run(
+                readings.read_revision(
+                    SimpleNamespace(app=client.app, state=SimpleNamespace()),
+                    student,
+                    session,
+                    current,
+                    readings.ReadingRequest(purpose='first_read'),
+                    db,
+                    [],
+                )
+            )
     records = client.get(f'/api/v1/writing-sessions/{sid}/readings').json()
     assert [(row['status'], row['source_text']) for row in records] == [('failed', DRAFT)]
     assert submit(client, assignment, sid).status_code == 409
@@ -291,7 +309,7 @@ def test_reading_is_idempotent_and_revision_uses_saved_text(education_client, mo
     assert client.get(url).json()[0]['source_text'] == DRAFT
 
 
-@pytest.mark.parametrize('mode', ['revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['revise_argument', 'revise_argument'])
 @pytest.mark.parametrize('continuous', [True, False])
 def test_editable_prompt_controls_reading_without_hidden_teaching_rules(education_client, monkeypatch, mode, continuous):
     client, teacher, _, student, _, factory = education_client
@@ -447,7 +465,7 @@ def test_provider_boundary_bypasses_model_system_only_for_revision(monkeypatch, 
 
 def test_late_reading_does_not_change_frozen_submission(education_client, monkeypatch):
     client, teacher, _, student, _, factory = education_client
-    assignment, sid, _ = setup(client, teacher, student, mode='revise_draft')
+    assignment, sid, _ = setup(client, teacher, student, mode='revise_argument')
     complete_first_read(client, sid, monkeypatch)
     started, finish = Event(), Event()
     original = readings.call_step_model
@@ -531,7 +549,7 @@ def test_changed_reflection_requires_version_and_preserves_old_snapshot(educatio
         assert evidence.evidence_json.reflection.reflection.items[0].prompt == question['prompt']
 
 
-@pytest.mark.parametrize('mode', ['revise_draft', 'revise_argument'])
+@pytest.mark.parametrize('mode', ['revise_argument', 'revise_argument'])
 def test_return_feedback_is_preserved_but_excluded_from_ai_context(education_client, monkeypatch, mode):
     client, teacher, _, student, _, factory = education_client
     assignment, sid, _ = setup(client, teacher, student, mode=mode, scoring='total')

@@ -196,7 +196,7 @@
 			)
 			.map((baseModel) => ({
 				value: baseModel.id,
-				label: baseModel.name,
+				label: baseModel.display_name ?? baseModel.name,
 				model: baseModel
 			}));
 	};

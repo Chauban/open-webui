@@ -24,7 +24,7 @@ const answers: ReflectionAnswerDrafts = {
 describe('revision submission configuration', () => {
 	it('uses baseline capability for both revision types', () => {
 		expect(isRevision('revise_argument')).toBe(true);
-		expect(isRevision('revise_draft')).toBe(true);
+		expect(isRevision('revise_argument')).toBe(true);
 		expect(isRevision('from_scratch')).toBe(false);
 	});
 	it('retains answers when only required status or placeholder changes', () => {

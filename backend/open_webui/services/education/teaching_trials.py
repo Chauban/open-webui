@@ -25,7 +25,9 @@ from open_webui.services.education.teaching_runtime import (
     config_fingerprint,
     execute,
     execute_first_read,
+    finalize_first_read_output,
     fingerprint,
+    first_read_messages,
     validate_binding,
 )
 from open_webui.services.education.writing_context import normalize_draft_paragraphs
@@ -231,7 +233,8 @@ async def trial_action(request, user, trial_id, form, db):  # noqa: C901 -- expl
     db.commit()
     if not stage:
         return serialize_trial(trial, db)
-    if stage == 'first_read':
+    wants_stream = 'text/event-stream' in (request.headers.get('accept') or '').lower()
+    if stage == 'first_read' and not wants_stream:
         reply, feedback = '', None
         try:
             feedback = await execute_first_read(request, user, config, context, [])
@@ -245,39 +248,71 @@ async def trial_action(request, user, trial_id, form, db):  # noqa: C901 -- expl
 
     async def stream():  # noqa: C901 -- SSE parsing, cancellation and persistence share one lifetime
         reply = ''
+        feedback = None
+        finish_reason = None
         pending = ''
         try:
-            messages = build_messages(config, stage, context['source_text'], state['dialogue'])
+            if stage == 'first_read':
+                context['output_contract'] = 'markdown-v1'
+                messages = first_read_messages(config, context['source_text'], stage, [])
+            else:
+                messages = build_messages(config, stage, context['source_text'], state['dialogue'])
             response = await execute(request, user, config, context, messages, stream=True)
-            if not isinstance(response, StreamingResponse):
-                raise ValueError('Model did not return a streaming response')
-            try:
-                async for chunk in response.body_iterator:
-                    pending += chunk.decode() if isinstance(chunk, bytes) else chunk
-                    while '\n' in pending:
-                        line, pending = pending.split('\n', 1)
-                        if not line.startswith('data:') or line[5:].strip() == '[DONE]':
-                            continue
-                        data = json.loads(line[5:])
-                        if data.get('error'):
-                            raise ValueError('Model generation failed')
-                        delta = ((data.get('choices') or [{}])[0].get('delta') or {}).get('content') or ''
-                        reply += delta
-                        if delta:
-                            yield 'data: ' + json.dumps({'delta': delta}, ensure_ascii=False) + '\n\n'
-                        if data.get('usage'):
-                            context['usage'] = data['usage']
-                        if data.get('id'):
-                            context['provider_id'] = data['id']
-            finally:
-                if response.background:
-                    await response.background()
+            if isinstance(response, StreamingResponse):
+                try:
+                    async for chunk in response.body_iterator:
+                        pending += chunk.decode() if isinstance(chunk, bytes) else chunk
+                        while '\n' in pending:
+                            line, pending = pending.split('\n', 1)
+                            if not line.startswith('data:') or line[5:].strip() == '[DONE]':
+                                continue
+                            data = json.loads(line[5:])
+                            if data.get('error'):
+                                raise ValueError('Model generation failed')
+                            choice = (data.get('choices') or [{}])[0]
+                            delta = (choice.get('delta') or {}).get('content') or ''
+                            if choice.get('finish_reason'):
+                                finish_reason = choice.get('finish_reason')
+                            reply += delta
+                            if delta:
+                                yield 'data: ' + json.dumps({'delta': delta}, ensure_ascii=False) + '\n\n'
+                            if data.get('usage'):
+                                context['usage'] = data['usage']
+                            if data.get('id'):
+                                context['provider_id'] = data['id']
+                finally:
+                    if response.background:
+                        await response.background()
+            elif isinstance(response, dict):
+                choice = (response.get('choices') or [{}])[0]
+                reply = (choice.get('message') or {}).get('content') or ''
+                finish_reason = choice.get('finish_reason')
+                if response.get('usage'):
+                    context['usage'] = response['usage']
+                if response.get('id'):
+                    context['provider_id'] = response['id']
+                if reply:
+                    yield 'data: ' + json.dumps({'delta': reply}, ensure_ascii=False) + '\n\n'
+            else:
+                raise ValueError('Model did not return a supported response')
+
+            if stage == 'first_read':
+                feedback = finalize_first_read_output(
+                    context,
+                    reply,
+                    finish_reason=finish_reason,
+                    usage=context.get('usage'),
+                    provider_id=context.get('provider_id'),
+                )
+                reply = reading_reply(feedback)
             context['status'] = 'ready'
+        except Exception as error:
+            context.update(status='failed', error_type=type(error).__name__)
         except BaseException as error:
             context.update(status='failed', error_type=type(error).__name__)
             raise
         finally:
-            await run_in_threadpool(finish_trial, trial_id, event_id, context, reply)
+            await run_in_threadpool(finish_trial, trial_id, event_id, context, reply, feedback)
         yield 'data: ' + json.dumps({'done': True}) + '\n\n'
 
     return StreamingResponse(stream(), media_type='text/event-stream')

@@ -55,6 +55,7 @@
 					const s = statsMap.get(model.id);
 					return {
 						...model,
+						name: model.display_name ?? model.name,
 						rating: s?.rating ?? '-',
 						stats: {
 							count: s ? s.won + s.lost : 0,

@@ -1908,7 +1908,7 @@
 												src={`${WEBUI_API_BASE_URL}/models/model/profile/image?id=${$models.find((model) => model.id === atSelectedModel.id).id}&lang=${$i18n.language}`}
 											/>
 											<div class="translate-y-[0.5px]">
-												<span class="">{atSelectedModel.name}</span>
+												<span class="">{atSelectedModel.display_name ?? atSelectedModel.name}</span>
 											</div>
 										</div>
 										<div>

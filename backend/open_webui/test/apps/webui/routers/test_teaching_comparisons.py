@@ -297,3 +297,115 @@ def test_prompt_comparison_freezes_distinct_prompts_and_same_context(env, monkey
     assert adopted.status_code == 200, adopted.text
     assert adopted.json()['payload']['ai']['prompt'] == '先追问再引导'
     assert adopted.json()['published'] is None
+
+
+def test_open_workbench_by_preparation_without_seed_trial(env):
+    from open_webui.models.teaching_trials import TeachingTrialSession
+
+    prep = prepare(env)
+    response = env.client.post('/api/v1/teacher/teaching-workbenches', json={'preparation_id': prep['id']})
+    assert response.status_code == 200, response.text
+    work = response.json()
+    assert work['seed_trial_id'] == ''
+    assert work['payload']['title'] == prep['payload']['assignment']['title']
+    assert work['payload']['candidates'][0]['model_id'] == prep['payload']['ai']['model_id']
+    # Reopening returns the same workbench without creating any empty trial session.
+    again = env.client.post('/api/v1/teacher/teaching-workbenches', json={'preparation_id': prep['id']})
+    assert again.status_code == 200 and again.json()['id'] == work['id']
+    with env.factory() as db:
+        assert db.query(TeachingTrialSession).count() == 0
+
+
+def test_direct_trial_adoption_requires_ready_output_and_is_idempotent(env):
+    prep = prepare(env)
+    work = env.client.post('/api/v1/teacher/teaching-workbenches', json={'preparation_id': prep['id']}).json()
+    data = copy.deepcopy(work['payload'])
+    data['title'] = '试教打磨后的新题目'
+    data['candidates'][0]['prompt'] = '试教打磨后的新提示词'
+    work = env.client.put(
+        f'/api/v1/teacher/teaching-workbenches/{work["id"]}',
+        json={'expected_revision': work['revision'], 'payload': data},
+    ).json()
+    tested = run(env, work)['trials'][0]
+    adopt_path = f'/api/v1/teacher/teaching-preparations/{prep["id"]}/adopt'
+    key = str(uuid.uuid4())
+    # Before any successful output, direct adoption is rejected.
+    assert (
+        env.client.post(
+            adopt_path,
+            json={'expected_revision': 1, 'trial_id': tested['id'], 'include_task': True, 'idempotency_key': key},
+        ).status_code
+        == 409
+    )
+    tested = action(env, tested, 'confirm', DRAFT).json()
+    first = env.client.post(
+        adopt_path,
+        json={'expected_revision': 1, 'trial_id': tested['id'], 'include_task': True, 'idempotency_key': key},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()['payload']['assignment']['title'] == '试教打磨后的新题目'
+    assert first.json()['payload']['ai']['prompt'] == '试教打磨后的新提示词'
+    # Network retry with identical idempotency key returns original receipt.
+    retry = env.client.post(
+        adopt_path,
+        json={'expected_revision': 1, 'trial_id': tested['id'], 'include_task': True, 'idempotency_key': key},
+    )
+    assert retry.status_code == 200 and retry.json() == first.json()
+
+
+def test_first_read_streaming_sse_and_sample_extraction(env):
+    prep = prepare(env)
+    work = env.client.post('/api/v1/teacher/teaching-workbenches', json={'preparation_id': prep['id']}).json()
+    tested = run(env, work)['trials'][0]
+    response = env.client.post(
+        f'/api/v1/teacher/teaching-trials/{tested["id"]}/actions',
+        headers={'Accept': 'text/event-stream'},
+        json={
+            'expected_sequence': tested['sequence'],
+            'idempotency_key': str(uuid.uuid4()),
+            'action': 'confirm',
+            'text': DRAFT,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert 'text/event-stream' in response.headers.get('content-type', '')
+    assert '"done": true' in response.text
+    after = env.client.get(f'/api/v1/teacher/teaching-trials/{tested["id"]}').json()
+    assert after['events'][-1]['call']['status'] == 'ready'
+    assert len(after['state']['dialogue']) == 1
+
+    # Extract text from uploaded sample document without writing to student storage.
+    extract = env.client.post(
+        '/api/v1/teacher/teaching-trials/extract-sample',
+        files={'file': ('essay.txt', '这是一篇用于教师试教的样本文章。'.encode('utf-8'), 'text/plain')},
+    )
+    assert extract.status_code == 200, extract.text
+    assert extract.json()['text'] == '这是一篇用于教师试教的样本文章。'
+    assert extract.json()['chars'] == 16
+    bad = env.client.post(
+        '/api/v1/teacher/teaching-trials/extract-sample',
+        files={'file': ('photo.png', b'not-allowed', 'image/png')},
+    )
+    assert bad.status_code == 400
+
+
+def test_saved_plan_rename_and_delete_enforces_ownership(env):
+    prep, work = open_work(env)
+    tested = action(env, run(env, work)['trials'][0], 'confirm', DRAFT).json()
+    plan = env.client.post(
+        '/api/v1/teacher/saved-teaching-plans', json={'trial_id': tested['id'], 'name': '原始名称'}
+    ).json()
+    renamed = env.client.patch(
+        f'/api/v1/teacher/saved-teaching-plans/{plan["id"]}', json={'name': '更新后的方案名'}
+    )
+    assert renamed.status_code == 200 and renamed.json()['name'] == '更新后的方案名'
+    UserContext.current_user = env.other
+    assert (
+        env.client.patch(f'/api/v1/teacher/saved-teaching-plans/{plan["id"]}', json={'name': '盗改'}).status_code
+        == 404
+    )
+    assert env.client.delete(f'/api/v1/teacher/saved-teaching-plans/{plan["id"]}').status_code == 404
+    UserContext.current_user = env.teacher
+    deleted = env.client.delete(f'/api/v1/teacher/saved-teaching-plans/{plan["id"]}')
+    assert deleted.status_code == 200 and deleted.json()['deleted'] is True
+    assert env.client.get('/api/v1/teacher/saved-teaching-plans').json() == []

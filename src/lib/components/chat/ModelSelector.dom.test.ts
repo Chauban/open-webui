@@ -46,8 +46,9 @@ test('单模型学生显示名称并选中；开放第二个模型后可以切�
 
 test('教师只有一个模型时仍保留选择控件', () => {
 	user.set({ education_role: 'teacher', role: 'user' } as any);
-	models.set([{ id: 'only', name: 'DeepSeek' }] as any);
+	models.set([{ id: 'only', name: '课程助教', display_name: '课程助教（DeepSeek）' }] as any);
 	render(ModelSelector, { props: { selectedModels: ['only'] }, context });
+	expect(screen.getByRole('option').textContent).toBe('课程助教（DeepSeek）');
 	expect(screen.getByRole('combobox')).toBeTruthy();
 	expect(screen.queryByTestId('single-student-model')).toBeNull();
 });

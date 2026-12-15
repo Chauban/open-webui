@@ -4,10 +4,9 @@
 	// 教师只填「名称 + 满分」，并随时看到分值分配是否已经配平。
 	import { getContext } from 'svelte';
 
-	import EduButton from './EduButton.svelte';
-	import { EDU_FIELD_CLASS } from './styles';
 	import XMark from '$lib/components/icons/XMark.svelte';
 	import { distributeCriterionScores, nextCriterionKey } from '$lib/utils/education';
+	import { RW_BTN_SECONDARY, RW_FIELD_SM } from './authoring-styles';
 
 	const i18n = getContext('i18n');
 
@@ -58,12 +57,16 @@
 	};
 </script>
 
-<div>
-	<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+<div
+	class="rounded-lg border border-[#E5EAF0] bg-[#FAFBFD] p-3.5 dark:border-gray-800 dark:bg-gray-850/60"
+>
+	<div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
 		<div class="flex items-center gap-2">
-			<div class="text-sm font-semibold">{$i18n.t('Rubric Criteria')}</div>
+			<div class="text-xs font-semibold text-[#253448] dark:text-gray-100">
+				{$i18n.t('Rubric Criteria')}
+			</div>
 			<span
-				class="rounded-full px-2 py-0.5 text-xs {balanced
+				class="rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums {balanced
 					? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
 					: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'}"
 			>
@@ -73,32 +76,36 @@
 				})}
 			</span>
 		</div>
-		<div class="flex items-center gap-2">
-			<EduButton
-				size="sm"
+		<div class="flex items-center gap-1.5">
+			<button
+				type="button"
+				class="{RW_BTN_SECONDARY} !px-2.5 !py-1"
 				disabled={disabled || !(parsedScoreMax >= criteria.length)}
 				on:click={distributeEvenly}
 			>
 				{$i18n.t('Distribute Evenly')}
-			</EduButton>
-			<EduButton
-				size="sm"
+			</button>
+			<button
+				type="button"
+				class="{RW_BTN_SECONDARY} !px-2.5 !py-1"
 				disabled={disabled || criteria.length >= MAX_CRITERIA}
 				on:click={addCriterion}
 			>
 				{$i18n.t('Add Criterion')}
-			</EduButton>
+			</button>
 		</div>
 	</div>
 
-	<div class="space-y-2">
+	<div class="space-y-1.5">
 		{#each criteria as criterion, index (criterion.key)}
 			<div class="flex items-center gap-2">
-				<span class="w-5 shrink-0 text-center text-xs text-gray-400">{index + 1}</span>
+				<span class="w-4 shrink-0 text-center text-[11px] tabular-nums text-gray-400">
+					{index + 1}
+				</span>
 				<input
 					value={criterion.label}
 					{disabled}
-					class="min-w-0 flex-1 {EDU_FIELD_CLASS} disabled:opacity-60"
+					class="min-w-0 flex-1 {RW_FIELD_SM} !py-2 !text-sm"
 					placeholder={$i18n.t('Criterion label')}
 					on:input={(event) => updateCriterion(index, { label: event.currentTarget.value })}
 				/>
@@ -109,7 +116,7 @@
 						min="1"
 						step="1"
 						{disabled}
-						class="w-24 {EDU_FIELD_CLASS} disabled:opacity-60"
+						class="w-20 text-right tabular-nums {RW_FIELD_SM} !py-2 !text-sm"
 						on:input={(event) => updateCriterion(index, { maxScore: event.currentTarget.value })}
 					/>
 					<span class="text-xs text-gray-400">{$i18n.t('pts')}</span>
@@ -119,7 +126,7 @@
 					disabled={disabled || criteria.length <= 1}
 					title={$i18n.t('Remove')}
 					aria-label={$i18n.t('Remove')}
-					class="shrink-0 rounded-full p-2 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-gray-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+					class="shrink-0 rounded-md p-1.5 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-gray-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
 					on:click={() => removeCriterion(index)}
 				>
 					<XMark className="size-4" />
@@ -128,7 +135,11 @@
 		{/each}
 	</div>
 
-	<div class="mt-2 text-xs {balanced ? 'text-gray-400' : 'text-amber-600 dark:text-amber-400'}">
+	<div
+		class="mt-2.5 text-xs {balanced
+			? 'text-[#647084] dark:text-gray-400'
+			: 'text-amber-600 dark:text-amber-400'}"
+	>
 		{#if lockedHint}
 			{lockedHint}
 		{:else if balanced}

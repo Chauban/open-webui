@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
+	import { models } from '$lib/stores';
 	import { getUserPreview } from '$lib/apis/users';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
@@ -87,7 +88,7 @@
 							{:else}
 								{#each preview.models.items as model}
 									<div class="flex w-full justify-between my-1">
-										<div class=" self-center text-xs font-normal">{model.name}</div>
+										<div class=" self-center text-xs font-normal">{$models.find((entry) => entry.id === model.id)?.display_name ?? model.name}</div>
 									</div>
 								{/each}
 

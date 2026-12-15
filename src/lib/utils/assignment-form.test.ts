@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	applyTeachingDefaults,
 	buildAssignmentPayload,
 	getDefaultRubricCriteria,
 	isSameRubric,
@@ -63,10 +64,10 @@ describe('buildAssignmentPayload', () => {
 
 	it('drops the reader check for revise-draft assignments', () => {
 		const { payload } = buildAssignmentPayload(
-			draft({ taskMode: 'revise_draft', challengeEnabled: true }),
+			draft({ taskMode: 'revise_argument', challengeEnabled: true }),
 			t
 		);
-		expect(payload?.task_mode).toBe('revise_draft');
+		expect(payload?.task_mode).toBe('revise_argument');
 		expect(payload?.challenge_enabled).toBe(false);
 		expect(payload?.challenge_focus_keys).toEqual([]);
 	});
@@ -89,7 +90,7 @@ describe('buildAssignmentPayload', () => {
 
 describe('getDefaultRubricCriteria', () => {
 	it('falls back to the built-in three criteria when the instance set none', () => {
-		const criteria = getDefaultRubricCriteria({ revise_draft: [] }, 'revise_draft', t);
+		const criteria = getDefaultRubricCriteria({ revise_argument: [] }, 'revise_argument', t);
 		expect(criteria.map((criterion) => criterion.label)).toEqual([
 			'Ideas',
 			'Structure',
@@ -101,12 +102,12 @@ describe('getDefaultRubricCriteria', () => {
 	it('uses the instance default for that assignment type, with fresh keys', () => {
 		const criteria = getDefaultRubricCriteria(
 			{
-				revise_draft: [
+				revise_argument: [
 					{ label: '综述只写已有研究', max_score: 10 },
 					{ label: '出处与参考文献', max_score: 15 }
 				]
 			},
-			'revise_draft',
+			'revise_argument',
 			t
 		);
 		expect(criteria).toEqual([
@@ -114,7 +115,7 @@ describe('getDefaultRubricCriteria', () => {
 			{ key: 'criterion_2', label: '出处与参考文献', maxScore: '15' }
 		]);
 		expect(rubricTotal(criteria)).toBe('25');
-		expect(isSameRubric(criteria, getDefaultRubricCriteria(undefined, 'revise_draft', t))).toBe(
+		expect(isSameRubric(criteria, getDefaultRubricCriteria(undefined, 'revise_argument', t))).toBe(
 			false
 		);
 	});
@@ -144,5 +145,32 @@ describe('buildAssignmentPayload thinking', () => {
 			thinking: 'low',
 			students_choose_thinking: true
 		});
+	});
+});
+
+describe('applyTeachingDefaults', () => {
+	const teachingConfig = (default_description: string) => ({
+		task_mode: 'revise_argument' as const,
+		version: 1,
+		created_at: 1,
+		prompt: '辅导提示词',
+		default_description,
+		scoring_mode: 'total' as const,
+		score_max: 100,
+		rubric_schema: { criteria: [] },
+		reflection_questions: []
+	});
+
+	it('keeps a new draft description empty when default_description is empty', () => {
+		const next = applyTeachingDefaults(draft({ description: '' }), teachingConfig(''));
+		expect(next.description).toBe('');
+	});
+
+	it('preserves existing draft description when switching to a config with empty default_description', () => {
+		const next = applyTeachingDefaults(
+			draft({ description: '请分析第一段论证。' }),
+			teachingConfig('')
+		);
+		expect(next.description).toBe('请分析第一段论证。');
 	});
 });
