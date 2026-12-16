@@ -101,13 +101,9 @@ npm run test:education
 
 ## Commit & Pull Request Guidelines
 
-- 提交格式：`<type>: <subject>`（例如：`fix: 修复登录重定向逻辑`）。
-- 推荐类型：`feat`、`fix`、`refactor`、`style`、`docs`、`chore`、`perf`、`remove`。
-- 项目约定要求使用中文提交信息，采用祈使语气，主题简洁明确。
-- 常规工作流中不要使用 `git commit --amend` 或强制推送。
-- PR 应遵循仓库模板，包含清晰的修改范围、关联的 issue/讨论、测试证据，以及在需要时补充文档更新。
-- 检查 GitHub 同步时先 `git fetch origin --prune`，再核对 `git status --short --branch`、`git rev-list --left-right --count HEAD...origin/main` 和 `git ls-remote origin refs/heads/main`；远端跟踪引用未刷新时不能当作实时证据。
-- 同时核查 `git worktree list` 中的其他工作区、未跟踪文件与本地分支独有提交。旧分支落后于 main 不等于代码遗漏；需确认其提交是否已包含在 main 中，不自动删除分支或工作区。
+接到提交、合并、推送或上线任务时，先读 [AI 标准发布流程](deploy/README.md#ai-标准发布流程)，只执行本次授权的阶段和实例。仅询问流程、整理文档或同步 Git 不授权上线。生产数据删除以该流程中的迁移核查与明确授权为准。
+
+提交格式、PR 要求及 GitHub 同步核验按 [Git 协作规范](docs/development/git-workflow.md) 执行。
 
 ## Security & Config Tips
 

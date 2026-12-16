@@ -103,13 +103,9 @@ backend\.venv\Scripts\python.exe -m pytest backend/open_webui/test/apps/webui/ro
 - **绝对向前看**：不为历史脏数据写任何兼容逻辑（if/else 兜底、自动补建机制一律不写）；历史坏数据直接删除或废弃，一切以最新的数据结构为准；不保留旧接口、旧页面、旧数据兼容。
 - **排障优先级**：涉及模型、聊天、教学身份或各角色行为的运行时问题，先检查管理员设置和角色权限（直连开关、模型可见性/公开访问、访问控制），再排查前端/代理/Socket.IO/后端代码缺陷。AI 聊天失败先看浏览器 Network 面板。
 
-## Git Workflow（详见 [Git 协作规范](docs/development/git-workflow.md)）
+## Git Workflow
 
-- 提交信息用**中文**，格式 `<type>: <subject>`（type：feat/fix/refactor/style/docs/chore/perf/remove），subject ≤ 50 字符，祈使句。
-- 不要 `git commit --amend`，不要 force push；相关修改放一个提交，不相关的分开提交。
-- 同步本项目时比较 `origin`：先 `git fetch origin --prune`，再核对工作区状态、`HEAD...origin/main`、远端实际提交、其他 worktree、分支和 stash。
-- 官方更新仅按任务需要获取并选择性引入；不要自动全量合并 `upstream/main` 或扩展为生产部署。
-- 不要提交：`.env*`、`*.db`、`.webui_secret_key`、`node_modules/`、`.venv/`。
+提交、合并、推送或上线前，按 [AGENTS.md 的发布要求](AGENTS.md#commit--pull-request-guidelines) 阅读 [AI 标准发布流程](deploy/README.md#ai-标准发布流程)。
 
 ## Reference Docs（相对于本仓库根目录）
 

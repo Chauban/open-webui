@@ -9,6 +9,108 @@
 | [server/](server/README.md)     | 服务器脚本、systemd 单元和 Nginx 配置副本           |
 | [实例记录](#实例记录与相关资料) | 现网与哈工深部署流程                                |
 
+## AI 标准发布流程
+
+先读 [仓库规范](../AGENTS.md) 和 [Git 协作规范](../docs/development/git-workflow.md)。外层工作区请先进入 `open-webui/`，直接克隆仓库时从仓库根目录开始。以下步骤适用于 Codex、Claude Code 和其他具备终端权限的助手。
+
+**首次交接可直接发送**
+
+> 请先读仓库根目录的 AGENTS.md 和 deploy/README.md 中的「AI 标准发布流程」。先只读核对当前分支、工作树、待提交内容、远端同步情况和可用权限，告诉我有哪些风险。等我明确发布范围后再提交、推送或部署。
+
+**按任务选择终点**
+
+| 用户要求 | 执行范围 |
+| --- | --- |
+| 询问流程、检查状态、查看在线情况 | 只读核查。不要运行部署入口，连 `--no-deploy` 也可能合并和推送 |
+| 提交、合并、推送 | 按授权完成第 1 节相应步骤，在 GitHub 核验后结束 |
+| 部署已推送版本 | 核实指定提交已在 GitHub，按第 2 至 5 节执行。保留本地新增修改 |
+| 提交、合并、推送并部署 | 执行完整流程。目标站点或分支不明确且无法从上下文确定时先问清 |
+
+GitHub 写权限、SSH 别名和服务器权限由当前机器提供，换机器需重新核对。不得在聊天或仓库里保存密钥、口令、令牌、学生身份、正文或原始请求日志。
+
+### 1. 选择改动、测试并同步 GitHub
+
+1. 按 [Git 同步检查](../docs/development/git-workflow.md#核查-github-同步) 核实当前仓库和各工作树，避免带入其他工作树的修改或无关分支。
+2. 看 `git diff`、`git diff --cached` 和新增文件。按功能用 `git add -- <路径>` 选择文件，检查 `git diff --cached --check` 和完整暂存差异。排除密钥、本地状态、手册备份和无关的自动生成变动（常见于 `static/pyodide/pyodide-lock.json`）。保留他人的修改，不擅自清理或覆盖。教学页面、接口、状态变化同步更新 [Userflow](../docs/product/教学模块Userflow.md)。
+3. 按 [测试规范](../AGENTS.md#testing-guidelines) 在提交前跑前端测试及相关后端 pytest。迁移、SQL、列类型或约束变化须在 SQLite 和专用 PostgreSQL 测试库验证，严禁将测试指向生产库。测试失败要查明原因，不能把未运行写成通过。
+4. 用中文祈使句提交，例如 `git commit -m "fix: 修复试教方案保存"`。只合入指定分支。若当前分支已是 `main` 且包含目标提交，跳过多余合并。仅落后时可用 `git merge --ff-only origin/main`。分叉时检查双方独有提交，逐文件解冲突，避免整批选用某一侧。复查合并差异，合并改变已测内容时重跑相关测试。不要强推或改写既有提交。
+5. 推送前检查 `git log --oneline origin/main..main` 和 `git diff --stat origin/main main`，确认没有夹带无关提交。执行 `git push origin main`。远端前进导致拒绝时重新获取、合并和验证。推送后重新 fetch，核对 `git status --short --branch`、`git rev-list --left-right --count main...origin/main` 为 `0 0`，且 `git rev-parse main` 与 `git ls-remote origin refs/heads/main` 的完整 SHA 相同。记录此 SHA 作为本次目标。若只部署指定旧提交，核对它已包含在 `origin/main` 中，并检查线上能否快进。
+
+### 2. 逐站做只读预检
+
+| 实例 | SSH 别名 | 公网入口 | 实例记录 |
+| --- | --- | --- | --- |
+| 南科大 | `rightwrite` | https://rightwrite.cc | [南科大部署流程](../docs/deployment/部署流程.md) |
+| 哈工深 | `rightwrite-hitsz` | https://hitsz.rightwrite.cc | [哈工深部署流程](../docs/deployment/哈工深部署流程.md) |
+
+双站使用同一个已验证的完整 SHA，默认先南科大，验收通过再发哈工深。用户指定顺序或维护窗口时按其要求执行。以下命令在目标服务器运行，每站单独核验，历史记录不能代替现场结果。
+
+```bash
+date
+systemctl is-active rightwrite
+systemctl show -p Result rightwrite-backup
+df -h /opt
+sudo -u rightwrite git -C /opt/rightwrite/app status -sb
+sudo -u rightwrite git -C /opt/rightwrite/app rev-parse HEAD
+sudo cat /opt/rightwrite/built-commit
+sudo test ! -e /var/www/rightwrite/maintenance.flag || echo '已有维护标记，先核实归属'
+curl -fsS http://127.0.0.1:8080/health
+curl -fsS http://127.0.0.1:8080/_app/version.json
+```
+
+核对线上 HEAD、已构建 SHA、实际提供的前端版本、未提交补丁、磁盘、现有发布进程及备份状态。预取目标后用 `git merge-base --is-ancestor <线上SHA> <目标SHA>` 确认能快进。遇到已有维护、并发部署、来源不明的改动或非快进先查明，禁止强制覆盖。
+
+**实际使用情况。** 以北京时间记录检查时刻。以下为只读示例，先按线上版本确认表和时间单位。结合最近 15 分钟 Nginx 成功请求的时间、方法与路由类别，区分页面轮询、管理员操作、师生读写。只报告汇总。活跃时间可能来自后台请求，不能凭它断言有人写作或无人使用。
+
+```bash
+sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d rightwrite <<'SQL'
+BEGIN READ ONLY;
+SET LOCAL timezone = 'Asia/Shanghai';
+SET LOCAL statement_timeout = '8s';
+SELECT now(), version_num FROM alembic_version;
+SELECT role, count(*) FILTER (WHERE last_active_at > extract(epoch FROM now())-180) AS active_3m,
+       count(*) FILTER (WHERE last_active_at > extract(epoch FROM now())-900) AS active_15m
+FROM "user" GROUP BY role;
+SELECT count(*) AS edits_15m FROM editor_operation WHERE created_at > extract(epoch FROM now())-900;
+SELECT count(*) AS submissions_15m FROM submission WHERE submitted_at > extract(epoch FROM now())-900;
+SELECT status, count(*) FROM teaching_call GROUP BY status;
+SELECT status, count(*) FROM revision_reading GROUP BY status;
+ROLLBACK;
+SQL
+```
+
+停服前再查一次。有人正在编辑、提交、批改或管理配置时先协调窗口。等待初读、对话、批改等在途任务结束，长期 running 要查明原因，不删除或强改状态。HTTP 请求已返回任务编号时，后台生成仍可能继续。
+
+**迁移与依赖。** 按每站当前数据库版本和 `git diff --name-status <线上SHA> <目标SHA>` 核对待执行迁移、依赖及配置。逐条读 `upgrade()` 和 `downgrade()`，检查删除、覆盖、级联、约束、不可逆操作及回退条件。按实际谓词只读统计受影响的作业、会话、版本、编辑、提交等。涉及破坏性变更，向用户说明每站数量、备份和恢复方式，取得明确授权后再执行。已明确批准同一范围无需反复询问，范围扩大则重新确认。历史清表记录、普通部署指令和开发期清理原则均不授权生产清表。
+
+### 3. 固定版本、维护、备份与执行
+
+- **选择入口。** [本地入口](#本地入口) 适合允许同步并发布当前 main 的任务。它会重新 fetch、可能合并并推送，之后才检查依赖和迁移。它不会替你提交工作区文件，也没有固定 SHA 参数。脚本中止时分别核对远端和生产状态。仅允许部署指定 SHA、双站需锁定同一版本或有并行开发时，使用下面的固定版本路径。
+- **检查脚本条件。** `--deps-done` 只用于已完成依赖安装并验证的站点。脚本搜索新增迁移中的 `raise RuntimeError`，可能只命中降级逻辑，也可能漏掉直接删除数据的升级。核实全部前置条件后才可用 `--guards-ok`。未经单独明确授权不得使用 `--truncate`。直接运行服务器脚本会跳过本地检查，须先手工完成同等核验。
+- **进入维护。** 先确认 [维护页配置](#部署期间的升级维护页) 已生效。记录本站旧 SHA、前端构建、数据库版本、配置及回退所需文件的位置。在服务器独立发布目录记录本次标识、日志和汇总基线。独占创建 `/var/www/rightwrite/maintenance.flag` 并写入本次标识，已有标记不得接管。验证公网首页、教师页和健康接口均返回维护页 503，再查在途任务、迁移影响范围并保存最终数据基线。数量变化时先重新评估。按迁移预期分别统计保留数据与授权删除数据。
+- **固定版本路径。** 核实服务器 `/opt/rightwrite/deploy.sh` 对应目标提交的 `deploy/remote.sh`，比较去除 CRLF 后的内容，必要时按本地入口方式备份并安装核验过的脚本。通过可脱离 SSH 的任务运行下方命令，保存独立日志。参数 `1` 表示重建前端，不传清表参数。先将 `TARGET` 设为本次核验过的完整 SHA。
+
+```bash
+# 目标服务器。仅在上述条件满足后运行一次。
+sudo systemd-run --unit="rightwrite-release-$(date +%Y%m%d-%H%M%S)" \
+  --property=WorkingDirectory=/opt/rightwrite \
+  /opt/rightwrite/deploy.sh "${TARGET:?缺少已核验的目标提交}" 1
+```
+
+记录返回的单元名，用 `sudo journalctl -u <单元名> -f` 跟踪，注意脱敏。脚本先调用 `rightwrite-backup`，再拉取、快进、停应用、构建及启动，启动时执行迁移。启动任务成功仅表示已受理。检查备份服务结果、本轮 `/opt/rightwrite/backups/` 下数据库和上传文件的时间、大小及对应 `checksums.txt` 校验值，用 `pg_restore -l`、`gzip -t` 检查归档。结构检查不等于恢复演练。需要额外备份构建或配置时在变更前单独保存。
+
+### 4. 验收后再恢复公网
+
+1. 核对日志 `DEPLOY OK <目标SHA>`、`systemctl is-active rightwrite`、重启次数和错误日志。对照目标核实服务器 HEAD、Alembic 版本及内部 `http://127.0.0.1:8080/health`。重建时 `built-commit` 和 `/_app/version.json` 均应等于目标 SHA。仅后端更新且确实跳过构建时，核对上次成功构建及前端无差异的证据。
+2. 对照维护前基线，检查作业、提交、写作会话、写作版本、账号数量和本次迁移特有条件，差异只能来自已核准的变更。核对首页和 `/teacher/assignments` 返回 200，未登录访问 `/api/v1/teacher/assignments` 和 `/api/v1/me/writing/home` 应被拒绝（通常 401）。
+3. 内部检查通过后只移走属于本次的维护标记，从外部逐站复验 HTTPS 首页、教师页、健康、版本及接口权限。确认实际页面可用，公网异常立即恢复本站维护并排查。涉及教学模型或备用线路时，按 [模型验收要求](../AGENTS.md#troubleshooting-priority) 用隔离验收账号验证真实写作页初读、改稿、发送、后台回复及刷新持久化。缺少账号时明确列出未验项目，不借用真实师生账号。
+
+### 5. 故障处理与交付
+
+- SSH 中断或等待超时，先查已有任务、部署日志、`/tmp/rw-build.log`、服务状态和数据库版本，避免重复发布。备份失败或停服前中止时，先确认旧版本、数据及健康状态再解除自己的维护。
+- 已停服、迁移异常、校验失败或状态不明时保留维护，暂停下一站。保存失败证据，核对实际迁移进度。仅在确认数据库兼容时回退应用和前端。不可逆迁移需评估本次备份及恢复后可能丢失的新写入，覆盖生产数据前取得对应授权。不要用强制重置、清表或反复重启来解除维护。修复或恢复后重做第 4 节。
+- 最终逐站报告北京时间、域名、实际提交与构建、备份标识、迁移结果、保留及删除数量、服务和公网状态。列出测试结果、未验项目、未提交或未上线内容。区分本地已提交、GitHub 已推送和各站已上线。
+
 ## 生产实例慢查询日志
 
 2026-12-09 已在南科大和哈工深的 PostgreSQL 16 业务库 `rightwrite` 设置数据库级默认值 `log_min_duration_statement = '1s'` 和 `log_parameter_max_length = 0`。新连接生效，应用连接池随本次部署重建。两台分别用新连接执行不含业务数据的 1.05 秒探针，均在 `/var/log/postgresql/postgresql-16-main.log` 找到对应的 duration 记录。常规语句日志省略绑定参数，SQL 中的字面量仍可能出现。
@@ -26,11 +128,7 @@ bash deploy/deploy.sh
 bash deploy/deploy.sh --target hitsz
 ```
 
-脚本先处理本地 `main` 与 `origin/main` 的同步，再检查服务器版本，随后可能备份、停止服务、运行迁移和构建。执行前必须确认本次任务授权部署到指定实例；`--no-deploy` 仍可能合并和推送 Git，不能用它作只读检查。
-
-`--truncate` 涉及清表，只有当前任务明确授权且备份、迁移要求已核对后才能使用。脚本注释、旧文档和历史测试记录不能替代本次操作授权。
-
-参数说明见 `deploy.sh` 开头注释。入口按脚本位置定位本仓库和同目录 `remote.sh`，不依赖外层 `right-write/` 或其目录名称。
+以上命令分别用于南科大和哈工深，按目标选择。固定 SHA 发布使用第 3 节的服务器入口。参数见 [deploy.sh](deploy.sh)。
 
 ## 部署期间的升级维护页
 
@@ -66,39 +164,14 @@ sudo nginx -t && sudo systemctl reload nginx
 
 若应用启动后还需完成画像重算与验收，在代理的 `location /` 内增加 `if (-f /var/www/rightwrite/maintenance.flag) { return 503; }`。已授权维护开始时创建该标记，先阻止新请求再停止应用，确保部署自动备份捕获最后一次业务写入。标记存在时即使应用已启动，外网仍显示维护页；本机可通过 `127.0.0.1:8080` 检查后端。迁移、重算、配置和数据一致性检查全部通过后才移除标记，无需重载 Nginx。失败时保留维护状态，按本次发布的备份恢复；不要只撤掉标记暴露未验收的服务。南科大已接入此控制；2026-11-13 为用户授权的双实例定时发布，哈工深也已接入，原 `/litcomp/`、域名与证书配置保留。是否正在维护以服务器标记与公网响应为准。
 
-### 2026-11-25 教学功能定时发布
+## 历史定时发布
 
-南科大和哈工深本次发布窗口为北京时间 2026-11-25 02:00。目标应用提交为 `cceb3f0021c9bf09cfcc82581b26fa5f415c76df`，包含作业初稿最低字数与教学模型设置。新增迁移 `e7bc13af8921` 为现有作业设置默认值 0。
+以下为一次性计划的追溯信息。2026-11-13 的状态文件为 `/opt/rightwrite/releases/dual-20261113-0300/scheduled-status.json`。准备文件或定时器状态只能证明排程，结果需核对当次服务日志、状态文件与版本。
 
-两台服务器各自执行一次 `rightwrite-release-20261125.service`。定时器使用绝对日期，错过窗口不会补跑。程序先从公网核验首页、健康检查和教师入口均返回现有的 503 维护页，再等待教学调用结束，停服并备份数据库、上传文件、前端构建和环境配置。程序只快进到已预取的指定提交，重新构建并启动应用。解除维护前核对数据库版本、原作业最低字数、作业／提交／辅导版本数量、应用及前端版本、教学接口的权限响应。公网复验失败时重新启用维护页。
-
-只读核对命令如下，在各自服务器上执行。定时器的下次触发时间用来检查排程，发布结果以状态文件、服务日志和公网版本为准。
-
-```bash
-systemctl list-timers --all rightwrite-release-20261125.timer
-sudo cat /opt/rightwrite/releases/dual-20261125-0200/status.json
-sudo journalctl -u rightwrite-release-20261125.service --no-pager
-```
-
-### 2026-11-13 单次定时发布
-
-用户授权北京时间 2026-11-13 03:00 更新两个实例。两台服务器各安装单次 `rightwrite-release-20261113.timer`，执行对应 `rightwrite-release-20261113.service`，固定应用目标 `c592e567134782a4ab1cf56db96e69ebea6300a8`。后续仅文档提交不改变本次应用目标。该安排不是日常重复发布，也不依赖本机保持在线；`Persistent=false`，不会在错过时点后自动补部署。
-
-定时程序、只读验收入口和固定版本的仓库 `remote.sh` 位于 `/usr/local/lib/rightwrite-release-20261113/`，root 管理的计划与文件指纹在 `/etc/rightwrite/releases/20261113/`。每台私有发布记录在 `/opt/rightwrite/releases/dual-20261113-0300/`。程序只允许 03:00 起 5 分钟内开始，检查准备文件、代码、未提交补丁及数据库基线未被另一个任务改变；同一计划不自动重复执行。
-
-流程：创建本实例维护标记并核验两站均返回一致维护页 → 等待已有教学模型任务结束 → 停应用、保存最终数据指纹 → 备份并处理已核对的线上补丁 → 部署固定提交 → 校验最终备份、迁移、必要的画像重算、师生读取、工作区状态及原始数据 → 内部健康与资源检查 → 移除本实例拥有的维护标记并复验公网。全部成功才恢复；任何失败保留维护及日志，公网复验失败会重新开启维护。不会清表或自动覆盖冻结证据。哈工深新增教学开关沿用代码默认，不额外开启图片或个人写作功能。
-
-只读检查计划与结果：
-
-```bash
-systemctl status rightwrite-release-20261113.timer rightwrite-release-20261113.service
-sudo cat /opt/rightwrite/releases/dual-20261113-0300/scheduled-status.json
-sudo tail -n 30 /opt/rightwrite/releases/dual-20261113-0300/timer.log
-```
-
-`schedule-armed.json` 和 `final-preparation-result.json` 只证明准备及计划已就绪，不能当作部署成功；实际结果以 `scheduled-status.json` 的 `success`、正式核验记录、应用/构建 SHA 与公网状态为准。若用户取消此计划，应在两台停止对应 timer，并在各自 `/etc/rightwrite/releases/20261113/` 创建 `cancelled` 标记；不要据此撤掉其他任务的维护标记。详细预演与本次进度见两份实例记录。
-
-实际结果补充：哈工深于 03:06 完成；南科大因长期未结束的初读状态中止，用户另行授权后于 08:24 补发恢复。南科大当前恢复结果在 `/opt/rightwrite/releases/sustech-recovery-20261113/recovery-status.json`，夜间 failed 记录保留。下次安排前应核对长期 running 与模型调用终态，提前处理明确异常；不通过删除记录或无条件忽略运行状态来放行部署。
+| 北京时间 | 应用目标与记录 |
+| --- | --- |
+| 2026-11-25 02:00 | `cceb3f002`，迁移 `e7bc13af8921` 将已有作业最低字数设为 0。核查 `rightwrite-release-20261125.service` 与 `/opt/rightwrite/releases/dual-20261125-0200/status.json`。 |
+| 2026-11-13 03:00 | `c592e5671`，哈工深 03:06 完成，南科大因遗留初读任务中止，08:24 补发恢复。见 [双站执行记录](../docs/deployment/部署流程.md#2026-11-13-凌晨定时执行结果哈工深成功南科大中止) 和 [南科大补发记录](../docs/deployment/部署流程.md#2026-11-13-0824-南科大补发与初读取消状态修复)。 |
 
 ## 凭据与实例配置
 
@@ -108,16 +181,12 @@ SSH 别名 `rightwrite`、`rightwrite-hitsz` 由本机 `~/.ssh/config` 配置；
 
 ## 实例记录与相关资料
 
-[现网部署流程](../docs/deployment/部署流程.md) 和 [哈工深部署流程](../docs/deployment/哈工深部署流程.md) 保存实际部署过程。记录应随环境变化维护，其中的价格、组件版本、已部署提交及验收结果属于注明日期时的事实，不代表读取时的实时状态。
+[现网部署流程](../docs/deployment/部署流程.md) 和 [哈工深部署流程](../docs/deployment/哈工深部署流程.md) 保存实例配置和历史发布证据。线上状态以现场检查为准。
 
 - [本地开发](../docs/development/local-development.md)：日常开发的启动与排障。
 - [修订初稿历史方案](../docs/archive/哈工深修订初稿方案.md)：实例记录中的课程背景。
 - [当前 PRD](../docs/product/PRD.md) 与 [架构规则](../docs/product/education.md)：当前产品和实现边界。
 - [压测工具](../scripts/loadtest/README.md) 与 [历史压测记录](../docs/archive/压测记录.md)：运行方法及旧实测数据。
-
-服务器命令从对应服务器目录执行；本地 `deploy/deploy.sh` 从仓库根目录运行。本机 `.ssh`、实际密钥和外层 `哈工深批注/` 材料仍单独管理。
-
-旧实例记录中的 `本地开发启动流程.md`、`哈工深修订初稿方案.md` 和 `loadtest/README.md` 分别对应以上开发说明、历史方案和当前压测工具说明。文档中的历史清表步骤不代表新的操作授权。
 
 ## 课程课件发布
 
