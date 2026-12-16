@@ -1,4 +1,13 @@
 {
+	"备用模型必须是已启用的服务端直连模型。": "The replacement model’s fallback is unavailable. In Settings → Models, edit the replacement model, select an enabled server-side model on another connection or disable fallback, then save and retry.",
+	"已有作业在使用教学模型，请先勾选至少一个模型。": "Published assignments use teaching models. Select at least one model first.",
+	"暂时无法保存。请展开以下作业组，选择已勾选且不会被替换的模型。": "Cannot save yet. Expand these groups and choose a checked model that is not being replaced.",
+	"沿用初读": "Reused first reading",
+	"将沿用已完成的 {{names}} 初读结果，仅生成新增 {{count}} 项": "Completed first readings for {{names}} will be reused. Only {{count}} new item(s) will be generated.",
+	"将直接沿用已完成的 {{names}} 初读结果，无需重新生成": "Completed first readings for {{names}} will be reused without generating again.",
+	"直接对比已有结果": "Compare existing results",
+	"仅测试新增 {{count}} 个方案": "Test only {{count}} new variant(s)",
+	"仅测试新增 {{count}} 个模型": "Test only {{count}} new model(s)",
 	"Previously authorized models unavailable for teaching. Saving removes their authorization.": "Previously authorized models unavailable for teaching. Saving removes their authorization.",
 	"取消在用模型的授权前，请为下列作业选择替代模型。保存后，学生的下一次初读或交流使用新模型。": "Select a replacement before removing a model used by published assignments. The next reading or conversation will use the new model.",
 	"已布置作业": "Published assignments",

@@ -71,8 +71,67 @@ test('停用在用模型须指定替代项；仅调整推荐不会替换作业',
 	});
 });
 
+test('折叠的作业组仍缺少替代模型时指出组名，补齐后提交所有替换', async () => {
+	vi.mocked(teachingApi).mockResolvedValue({
+		snapshot: 'before',
+		options: [publicModel, { id: 'next', name: '新模型' }],
+		policy: { model_ids: ['public-model', 'next'], recommended_model_id: 'next' },
+		assignments: ['public-model', 'next', 'other'].map((id) => ({
+			id,
+			classroom: null,
+			title: id,
+			model_id: id
+		}))
+	});
+	render(TeachingModels, { context });
+	await screen.findByText('· other');
+	await fireEvent.click(screen.getByRole('checkbox', { name: '公开模型' }));
+	const [first, , last] = screen.getAllByLabelText('替换这些作业的模型');
+	const group = first.closest('details')!;
+	group.open = false;
+	await fireEvent.change(last, { target: { value: 'next' } });
+	const save = screen.getByRole('button', { name: '保存教学模型' }) as HTMLButtonElement;
+	expect(save.disabled).toBe(true);
+	expect(group.querySelector('summary')?.textContent).toContain('请选择替代模型');
+	expect(screen.getByRole('alert').textContent).toContain('公开模型');
+	expect(screen.getByRole('alert').textContent).not.toContain('other');
+	group.open = true;
+	await fireEvent.change(first, { target: { value: 'next' } });
+	expect(screen.queryByRole('alert')).toBeNull();
+	expect(save.disabled).toBe(false);
+	await fireEvent.click(save);
+	expect(teachingApi).toHaveBeenLastCalledWith('/admin/teaching-models', 'PUT', {
+		expected_snapshot: 'before',
+		model_ids: ['next'],
+		recommended_model_id: 'next',
+		replacements: { 'public-model': 'next', other: 'next' }
+	});
+	await screen.findByText('已保存');
+	await fireEvent.click(screen.getByRole('checkbox', { name: '新模型' }));
+	expect(screen.queryByText('已保存')).toBeNull();
+});
+
+test('备用线路校验失败时在保存按钮上方显示错误，并保留选择', async () => {
+	render(TeachingModels, { context });
+	await screen.findByText('private-model');
+	const detail = '备用模型必须是已启用的服务端直连模型。';
+	vi.mocked(teachingApi).mockRejectedValueOnce({ status: 400, detail });
+	const save = screen.getByRole('button', { name: '保存教学模型' });
+	await fireEvent.click(save);
+	const alert = await screen.findByRole('alert');
+	expect(alert.textContent).toBe(detail);
+	expect(alert.nextElementSibling).toBe(save);
+	expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+	expect(screen.getByRole('status').textContent).toBe('');
+});
+
 test('没有公开模型时说明应先到模型设置公开', async () => {
-	vi.mocked(teachingApi).mockResolvedValue({ options: [], assignments: [], snapshot: 'empty', policy: { model_ids: ['missing'] } });
+	vi.mocked(teachingApi).mockResolvedValue({
+		options: [],
+		assignments: [],
+		snapshot: 'empty',
+		policy: { model_ids: ['missing'] }
+	});
 	render(TeachingModels, { context });
 	await screen.findByText('missing');
 	expect(screen.queryByRole('checkbox')).toBeNull();

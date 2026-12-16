@@ -40,6 +40,7 @@
 	export let showActionFooter = true;
 	export let showCollapse = false;
 	export let runLabel = '';
+	export let reuseNotice = '';
 
 	let taskContextOpen = !input.title?.trim() && !input.description?.trim();
 
@@ -117,7 +118,7 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
-	<div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+	<div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
 		<div class="mx-auto max-w-screen-2xl space-y-4">
 			<!-- Zone 1: 可折叠作业语境条 -->
 			<section class={RW_PAPER_SHEET}>
@@ -270,7 +271,7 @@
 							</div>
 							<textarea
 								id={`trial-prompt-${letter}`}
-								class="min-h-[210px] w-full leading-relaxed lg:min-h-[240px] {RW_FIELD}"
+								class="min-h-[160px] w-full leading-relaxed sm:min-h-[210px] lg:min-h-[240px] {RW_FIELD}"
 								bind:value={candidate.prompt}
 								disabled={busy}
 								on:input={notify}
@@ -296,7 +297,7 @@
 						</div>
 						<textarea
 							id="trial-shared-prompt"
-							class="min-h-[210px] w-full leading-relaxed lg:min-h-[250px] {RW_FIELD}"
+							class="min-h-[160px] w-full leading-relaxed sm:min-h-[210px] lg:min-h-[250px] {RW_FIELD}"
 							value={input.candidates[0]?.prompt ?? ''}
 							disabled={busy}
 							on:input={(e) => updateSharedPrompt(e.currentTarget.value)}
@@ -442,10 +443,10 @@
 
 	{#if showActionFooter}
 		<div
-			class="shrink-0 border-t border-[#DCE2E9] bg-white/95 px-4 py-3 backdrop-blur sm:px-6 dark:border-gray-800 dark:bg-gray-900/95"
+			class="shrink-0 border-t border-[#DCE2E9] bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-6 dark:border-gray-800 dark:bg-gray-900/95"
 		>
 			<div class="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3">
-				<div class="text-xs">
+				<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
 					{#if unsaved}
 						<span
 							class="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-400"
@@ -456,6 +457,11 @@
 					{:else if saved}
 						<span role="status" class="font-medium text-emerald-700 dark:text-emerald-400">
 							{$i18n.t('试教配置已保存')}
+						</span>
+					{/if}
+					{#if reuseNotice}
+						<span class="font-medium text-[#20406A] dark:text-sky-300">
+							{reuseNotice}
 						</span>
 					{/if}
 				</div>

@@ -34,6 +34,7 @@
 	$: outcome = teachingTrialStatus(lane.trial);
 	$: isRunning = lane.busy || Boolean(lane.trial.state.running_event_id);
 	$: hasReadyOutput = lane.trial.events.some((e) => e.call?.status === 'ready');
+	$: isReusedFirstRead = Boolean(lane.trial.events[0]?.call?.reused_from_trial_id);
 	$: canRetryLatest =
 		!lane.busy && (lane.trial.events.at(-1)?.call?.status === 'failed' || Boolean(lane.pending));
 
@@ -76,6 +77,9 @@
 				<EduBadge tone={statusTone} soft>
 					{$i18n.t(isRunning ? '正在生成…' : outcome.label)}
 				</EduBadge>
+				{#if isReusedFirstRead}
+					<EduBadge tone="sky" soft>{$i18n.t('沿用初读')}</EduBadge>
+				{/if}
 			</div>
 			<div class="flex flex-wrap items-center gap-2 text-xs text-[#647084] dark:text-gray-400">
 				<span>

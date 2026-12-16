@@ -409,3 +409,149 @@ def test_saved_plan_rename_and_delete_enforces_ownership(env):
     deleted = env.client.delete(f'/api/v1/teacher/saved-teaching-plans/{plan["id"]}')
     assert deleted.status_code == 200 and deleted.json()['deleted'] is True
     assert env.client.get('/api/v1/teacher/saved-teaching-plans').json() == []
+
+
+def test_comparison_reuses_completed_first_read_and_isolates_follow_up_chats(env):
+    prep, work = open_work(env)
+    single_data = copy.deepcopy(work['payload'])
+    single_data['sample'] = DRAFT
+    work = env.client.put(
+        f'/api/v1/teacher/teaching-workbenches/{work["id"]}',
+        json={'expected_revision': work['revision'], 'payload': single_data},
+    ).json()
+    trial_a = run(env, work)['trials'][0]
+    trial_a = action(env, trial_a, 'confirm', DRAFT).json()
+    first_reply_a = trial_a['state']['dialogue'][0]['content']
+    # Follow-up chat on donor A must not leak into the cloned Turn-1 state.
+    chat_res = action(env, trial_a, 'coaching_chat', '追问一句')
+    assert chat_res.status_code == 200, chat_res.text
+    trial_a_after_chat = env.client.get(f'/api/v1/teacher/teaching-trials/{trial_a["id"]}').json()
+    assert len(trial_a_after_chat['state']['dialogue']) == 3
+
+    multi_data = copy.deepcopy(work['payload'])
+    multi_data['candidates'].append({**multi_data['candidates'][0], 'model_id': 'model-B'})
+    work = env.client.put(
+        f'/api/v1/teacher/teaching-workbenches/{work["id"]}',
+        json={'expected_revision': work['revision'], 'payload': multi_data},
+    ).json()
+    group = run(env, work, reuse_trial_ids=[trial_a['id']])
+    assert len(group['trials']) == 2
+    reused_a, fresh_b = group['trials']
+    assert reused_a['id'] != trial_a['id']
+    assert reused_a['sequence'] == 1
+    assert reused_a['source_trial_id'] == trial_a['id']
+    assert reused_a['state']['baseline'] == trial_a['state']['baseline']
+    assert len(reused_a['state']['dialogue']) == 1
+    assert reused_a['state']['dialogue'][0]['content'] == first_reply_a
+    assert reused_a['events'][0]['call']['reused_from_trial_id'] == trial_a['id']
+
+    assert fresh_b['sequence'] == 0
+    assert fresh_b['state']['baseline'] is None
+    assert fresh_b['state']['dialogue'] == []
+
+    # Fresh lane B runs confirm normally; reused lane A supports independent follow-up chat, plan saving, and adoption.
+    fresh_b = action(env, fresh_b, 'confirm', DRAFT).json()
+    assert fresh_b['events'][-1]['call']['status'] == 'ready'
+    reused_chat = action(env, reused_a, 'coaching_chat', '在新对比里追问')
+    assert reused_chat.status_code == 200, reused_chat.text
+    chatted_a = env.client.get(f'/api/v1/teacher/teaching-trials/{reused_a["id"]}').json()
+    assert len(chatted_a['state']['dialogue']) == 3
+    original_a = env.client.get(f'/api/v1/teacher/teaching-trials/{trial_a["id"]}').json()
+    assert [m['content'] for m in original_a['state']['dialogue']] == [
+        m['content'] for m in trial_a_after_chat['state']['dialogue']
+    ]
+
+    plan = env.client.post(
+        '/api/v1/teacher/saved-teaching-plans', json={'trial_id': reused_a['id'], 'name': '复用后的 A'}
+    )
+    assert plan.status_code == 200, plan.text
+    adopted = env.client.post(
+        f'/api/v1/teacher/teaching-preparations/{prep["id"]}/adopt',
+        json={
+            'expected_revision': prep['revision'],
+            'trial_id': reused_a['id'],
+            'include_task': False,
+            'idempotency_key': str(uuid.uuid4()),
+        },
+    )
+    assert adopted.status_code == 200, adopted.text
+
+
+def test_comparison_reuse_validates_prompt_sample_branching_and_ownership(env):
+    prep, work = open_work(env)
+    single_data = copy.deepcopy(work['payload'])
+    single_data['sample'] = DRAFT
+    work = env.client.put(
+        f'/api/v1/teacher/teaching-workbenches/{work["id"]}',
+        json={'expected_revision': work['revision'], 'payload': single_data},
+    ).json()
+    trial_a = action(env, run(env, work)['trials'][0], 'confirm', DRAFT).json()
+
+    # Changing prompt or sample prevents reuse of stale output.
+    changed_prompt = copy.deepcopy(work['payload'])
+    changed_prompt['candidates'][0]['prompt'] = '修改后的全新提示词'
+    work = env.client.put(
+        f'/api/v1/teacher/teaching-workbenches/{work["id"]}',
+        json={'expected_revision': work['revision'], 'payload': changed_prompt},
+    ).json()
+    fresh_group = run(env, work, reuse_trial_ids=[trial_a['id']])
+    assert fresh_group['trials'][0]['sequence'] == 0
+    assert fresh_group['trials'][0]['state']['baseline'] is None
+
+    changed_sample = copy.deepcopy(single_data)
+    changed_sample['sample'] = DRAFT + '\n这是新增的一段补充论据，长度足够触发重新初读。'
+    work = env.client.put(
+        f'/api/v1/teacher/teaching-workbenches/{work["id"]}',
+        json={'expected_revision': work['revision'], 'payload': changed_sample},
+    ).json()
+    fresh_sample_group = run(env, work, reuse_trial_ids=[trial_a['id']])
+    assert fresh_sample_group['trials'][0]['sequence'] == 0
+
+    # Combining source branch with reuse_trial_ids is rejected with 422.
+    bad_branch = env.client.post(
+        f'/api/v1/teacher/teaching-workbenches/{work["id"]}/comparisons',
+        json={
+            'expected_revision': work['revision'],
+            'idempotency_key': str(uuid.uuid4()),
+            'source_trial_id': trial_a['id'],
+            'source_sequence': trial_a['sequence'],
+            'reuse_trial_ids': [trial_a['id']],
+        },
+    )
+    assert bad_branch.status_code == 422
+
+    # Reusing a trial from a different preparation is rejected with 409.
+    second_prep = prepare(env)
+    second_work = env.client.post(
+        '/api/v1/teacher/teaching-workbenches', json={'preparation_id': second_prep['id']}
+    ).json()
+    cross_prep = env.client.post(
+        f'/api/v1/teacher/teaching-workbenches/{second_work["id"]}/comparisons',
+        json={
+            'expected_revision': second_work['revision'],
+            'idempotency_key': str(uuid.uuid4()),
+            'reuse_trial_ids': [trial_a['id']],
+        },
+    )
+    assert cross_prep.status_code == 409
+
+    # Another teacher cannot reuse this teacher's trial.
+    UserContext.current_user = env.other
+    other_classroom = env.client.post('/api/v1/classrooms', json={'name': '另一位教师班级'}).json()['classroom']
+    other_payload = payload(env)
+    other_payload['assignment']['classroom_ids'] = [other_classroom['id']]
+    other_prep = env.client.post(
+        '/api/v1/teacher/teaching-preparations', json={'payload': other_payload}
+    ).json()
+    other_work = env.client.post(
+        '/api/v1/teacher/teaching-workbenches', json={'preparation_id': other_prep['id']}
+    ).json()
+    stolen = env.client.post(
+        f'/api/v1/teacher/teaching-workbenches/{other_work["id"]}/comparisons',
+        json={
+            'expected_revision': other_work['revision'],
+            'idempotency_key': str(uuid.uuid4()),
+            'reuse_trial_ids': [trial_a['id']],
+        },
+    )
+    assert stolen.status_code == 404

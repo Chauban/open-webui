@@ -71,7 +71,15 @@ const baseTrial = {
 	]
 };
 
-const context = new Map([['i18n', readable({ t: (key: string) => key })]]);
+const context = new Map([
+	[
+		'i18n',
+		readable({
+			t: (key: string, options?: Record<string, unknown>) =>
+				options ? key.replace(/\{\{(\w+)\}\}/g, (_, k) => String(options[k] ?? '')) : key
+		})
+	]
+]);
 
 beforeEach(() => {
 	api.mockReset();
@@ -126,7 +134,10 @@ beforeEach(() => {
 	});
 });
 
-afterEach(cleanup);
+afterEach(() => {
+	vi.restoreAllMocks();
+	cleanup();
+});
 
 test('首次进入按 preparation_id 直接打开单方案工作台，不创建空 seed trial', async () => {
 	render(Page, { context });
@@ -291,4 +302,247 @@ test('融合配置触发器贴合展开抽屉，支持收起与 Esc 关闭，且
 	expect(container.querySelector('#trial-config-drawer')).toBeTruthy();
 	await fireEvent.keyDown(window, { key: 'Escape' });
 	expect(container.querySelector('#trial-config-drawer')).toBeNull();
+});
+
+function mockWorkbenchHeaderBottom(viewportHeight: number, headerBottom: number) {
+	vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(viewportHeight);
+	const originalRect = HTMLElement.prototype.getBoundingClientRect;
+	vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+		this: HTMLElement
+	) {
+		if (this.tagName === 'HEADER' && this.classList.contains('sticky')) {
+			return {
+				x: 0,
+				y: 0,
+				top: 0,
+				left: 0,
+				right: 390,
+				bottom: headerBottom,
+				width: 390,
+				height: 80,
+				toJSON: () => ({})
+			} as DOMRect;
+		}
+		return originalRect.call(this);
+	});
+}
+
+test('配置抽屉按粘性顶栏底边动态计算 max-height，避免多模型对比时底部按钮被裁出视口', async () => {
+	mockWorkbenchHeaderBottom(800, 290);
+	const { container } = render(Page, { context });
+	await screen.findByText('以真实学生视角预演 AI 辅导');
+
+	await fireEvent.click(screen.getByRole('button', { name: /调整配置/ }));
+	await fireEvent.click(screen.getByRole('tab', { name: '多模型对比' }));
+
+	await waitFor(() => {
+		const drawer = container.querySelector('#trial-config-drawer') as HTMLElement | null;
+		expect(drawer).toBeTruthy();
+		expect(drawer!.className).toContain('absolute');
+		expect(drawer!.style.maxHeight).toBe('510px');
+	});
+	expect(screen.getByRole('button', { name: '收起' })).toBeTruthy();
+	expect(screen.getByRole('button', { name: '暂存配置' })).toBeTruthy();
+	expect(screen.getByRole('button', { name: '开始并行测试' })).toBeTruthy();
+});
+
+test('窄屏剩余高度不足时配置抽屉自动切换为全屏贴合层并支持顶部关闭', async () => {
+	mockWorkbenchHeaderBottom(640, 340);
+	const { container } = render(Page, { context });
+	await screen.findByText('以真实学生视角预演 AI 辅导');
+
+	await fireEvent.click(screen.getByRole('button', { name: /调整配置/ }));
+
+	await waitFor(() => {
+		const drawer = container.querySelector('#trial-config-drawer') as HTMLElement | null;
+		expect(drawer).toBeTruthy();
+		expect(drawer!.className).toContain('fixed');
+		expect(drawer!.style.height).toBe('640px');
+	});
+
+	const closeBtn = screen.getByRole('button', { name: 'Close' });
+	await fireEvent.click(closeBtn);
+	expect(container.querySelector('#trial-config-drawer')).toBeNull();
+});
+
+test('单方案完成后切到多模型对比时沿用 A 的初读结果，仅对新增模型 B 发起初读', async () => {
+	const original = api.getMockImplementation()!;
+	const reusedA = {
+		...structuredClone(baseTrial),
+		id: 'trial-a-reused',
+		events: [
+			{
+				...structuredClone(baseTrial.events[0]),
+				call: {
+					...structuredClone(baseTrial.events[0].call),
+					reused_from_trial_id: 'trial-1',
+					reused_from_event_id: 'ev-1'
+				}
+			}
+		]
+	};
+	const freshB = {
+		id: 'trial-b-fresh',
+		preparation_id: 'prep',
+		sequence: 0,
+		config: {
+			title: payload.title,
+			description: payload.description,
+			ai: { ...ai, model_id: 'B' }
+		},
+		state: {
+			draft: baseTrial.state.draft,
+			baseline: null,
+			dialogue: [],
+			status: 'draft',
+			running_event_id: null
+		},
+		events: []
+	};
+
+	api.mockImplementation(async (path, method, body) => {
+		if (path === '/teacher/teaching-workbenches/work/comparisons' && (!method || method === 'GET'))
+			return [
+				{
+					id: 'grp-1',
+					workbench_id: 'work',
+					created_at: 100,
+					payload: { ...payload, sample: baseTrial.state.draft },
+					trials: [structuredClone(baseTrial)]
+				}
+			];
+		if (path === '/teacher/teaching-workbenches/work/comparisons' && method === 'POST') {
+			return {
+				id: 'grp-2',
+				workbench_id: 'work',
+				created_at: 200,
+				payload: {
+					...payload,
+					sample: baseTrial.state.draft,
+					candidates: [ai, { ...ai, model_id: 'B' }]
+				},
+				trials: [structuredClone(reusedA), structuredClone(freshB)]
+			};
+		}
+		if (path === '/teacher/teaching-trials/trial-b-fresh') {
+			return {
+				...structuredClone(freshB),
+				sequence: 1,
+				state: {
+					...freshB.state,
+					baseline: baseTrial.state.draft,
+					dialogue: [{ role: 'assistant', content: '模型 B 的初读反馈' }],
+					status: 'active'
+				},
+				events: [
+					{
+						id: 'ev-b-1',
+						sequence: 1,
+						action: 'confirm',
+						state: {
+							...freshB.state,
+							baseline: baseTrial.state.draft,
+							dialogue: [{ role: 'assistant', content: '模型 B 的初读反馈' }],
+							status: 'active'
+						},
+						call: { status: 'ready', purpose: 'first_read' }
+					}
+				]
+			};
+		}
+		return original(path, method, body);
+	});
+	action.mockImplementation(async () => {});
+
+	render(Page, { context });
+	await screen.findByText('初读反馈：你的中心论点清晰。');
+
+	await fireEvent.click(screen.getByRole('tab', { name: '多模型对比' }));
+	await screen.findByText(/将沿用已完成的 Model A 初读结果，仅生成新增 1 项/);
+	const runBtn = screen.getByRole('button', { name: '仅测试新增 1 个模型' });
+	await fireEvent.click(runBtn);
+
+	await waitFor(() =>
+		expect(api).toHaveBeenCalledWith(
+			'/teacher/teaching-workbenches/work/comparisons',
+			'POST',
+			expect.objectContaining({
+				reuse_trial_ids: ['trial-1']
+			})
+		)
+	);
+	await waitFor(() =>
+		expect(action).toHaveBeenCalledWith(
+			'trial-b-fresh',
+			expect.objectContaining({ action: 'confirm', text: baseTrial.state.draft }),
+			expect.any(Function),
+			expect.any(AbortSignal)
+		)
+	);
+	expect(action.mock.calls.some(([id]) => id === 'trial-a-reused')).toBe(false);
+	expect(screen.getByText('沿用初读')).toBeTruthy();
+});
+
+test('点击「重新初读」时强制全量重新生成，不传递 reuse_trial_ids', async () => {
+	const original = api.getMockImplementation()!;
+	const freshA = {
+		...structuredClone(baseTrial),
+		id: 'trial-a-fresh',
+		sequence: 0,
+		state: {
+			draft: baseTrial.state.draft,
+			baseline: null,
+			dialogue: [],
+			status: 'draft',
+			running_event_id: null
+		},
+		events: []
+	};
+
+	api.mockImplementation(async (path, method, body) => {
+		if (path === '/teacher/teaching-workbenches/work/comparisons' && (!method || method === 'GET'))
+			return [
+				{
+					id: 'grp-1',
+					workbench_id: 'work',
+					created_at: 100,
+					payload: { ...payload, sample: baseTrial.state.draft },
+					trials: [structuredClone(baseTrial)]
+				}
+			];
+		if (path === '/teacher/teaching-workbenches/work/comparisons' && method === 'POST') {
+			return {
+				id: 'grp-2',
+				workbench_id: 'work',
+				created_at: 200,
+				payload: { ...payload, sample: baseTrial.state.draft },
+				trials: [structuredClone(freshA)]
+			};
+		}
+		if (path === '/teacher/teaching-trials/trial-a-fresh') {
+			return { ...structuredClone(baseTrial), id: 'trial-a-fresh' };
+		}
+		return original(path, method, body);
+	});
+	action.mockImplementation(async () => {});
+
+	render(Page, { context });
+	await screen.findByText('初读反馈：你的中心论点清晰。');
+
+	await fireEvent.click(screen.getByRole('button', { name: '重新初读' }));
+	await waitFor(() =>
+		expect(api).toHaveBeenCalledWith(
+			'/teacher/teaching-workbenches/work/comparisons',
+			'POST',
+			expect.not.objectContaining({ reuse_trial_ids: expect.anything() })
+		)
+	);
+	await waitFor(() =>
+		expect(action).toHaveBeenCalledWith(
+			'trial-a-fresh',
+			expect.objectContaining({ action: 'confirm' }),
+			expect.any(Function),
+			expect.any(AbortSignal)
+		)
+	);
 });

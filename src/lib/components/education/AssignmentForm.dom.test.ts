@@ -92,8 +92,12 @@ test.each(['from_scratch', 'revise_argument'] as const)(
 			studentsChooseThinking: false
 		};
 		const { container } = render(AssignmentForm, { props: { draft }, context });
-		expect(container.querySelector('#assignment-title-input')?.getAttribute('placeholder')).toBeNull();
-		expect(container.querySelector('#assignment-desc-input')?.getAttribute('placeholder')).toBeNull();
+		expect(
+			container.querySelector('#assignment-title-input')?.getAttribute('placeholder')
+		).toBeNull();
+		expect(
+			container.querySelector('#assignment-desc-input')?.getAttribute('placeholder')
+		).toBeNull();
 		const aiButton = screen.getByRole('button', { name: /3 · (AI Coaching|素材与识图)/ });
 		expect(aiButton.getAttribute('aria-expanded')).toBe('true');
 		const imageSwitch = screen.getByRole('switch', {

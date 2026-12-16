@@ -95,6 +95,51 @@ export function normalizeCandidate(candidate: AiCandidate): AiCandidate {
 	};
 }
 
+export function normalizeSampleText(text: string): string {
+	return (text || '')
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean)
+		.join('\n');
+}
+
+export function findReusableLanes(input: WorkbenchInput, lanes: TrialLane[]): TrialLane[] {
+	const normalized = normalizeSampleText(input.sample);
+	if (!normalized) return [];
+	const used = new Set<string>();
+	const matched: TrialLane[] = [];
+	for (const candidate of input.candidates) {
+		const normalizedCandidate = JSON.stringify(normalizeCandidate(candidate));
+		const donor = lanes.find((lane) => {
+			if (used.has(lane.trial.id)) return false;
+			if (lane.busy || lane.trial.state.running_event_id) return false;
+			if (
+				lane.trial.config.title !== input.title ||
+				lane.trial.config.description !== input.description
+			) {
+				return false;
+			}
+			if (JSON.stringify(normalizeCandidate(lane.trial.config.ai)) !== normalizedCandidate) {
+				return false;
+			}
+			if (
+				lane.trial.state.baseline === null ||
+				normalizeSampleText(lane.trial.state.baseline) !== normalized
+			) {
+				return false;
+			}
+			return lane.trial.events.some(
+				(event) => event.call?.purpose === 'first_read' && event.call?.status === 'ready'
+			);
+		});
+		if (donor) {
+			used.add(donor.trial.id);
+			matched.push(donor);
+		}
+	}
+	return matched;
+}
+
 export function configMatches(a: WorkbenchInput, b: WorkbenchInput): boolean {
 	return (
 		a.comparison_mode === b.comparison_mode &&

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext, onMount } from 'svelte';
+	import { getContext, onMount, tick } from 'svelte';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
@@ -18,6 +18,7 @@
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import DisclosureChevron from '$lib/components/common/DisclosureChevron.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
+	import XMark from '$lib/components/icons/XMark.svelte';
 	import EduBadge from '$lib/components/education/EduBadge.svelte';
 	import EduButton from '$lib/components/education/EduButton.svelte';
 	import TeacherPageShell from '$lib/components/education/TeacherPageShell.svelte';
@@ -40,6 +41,7 @@
 		configMatches,
 		deriveMode,
 		explainTrialError,
+		findReusableLanes,
 		nonWhitespaceChars,
 		thinkingLabel,
 		type TrialLane,
@@ -89,6 +91,72 @@
 	let showSampleModal = false;
 	let mobileTab: 'chat' | 'sample' = 'chat';
 
+	const MIN_ANCHORED_DRAWER_HEIGHT = 340;
+	let workbenchHeaderEl: HTMLElement | null = null;
+	let drawerMaxHeightPx: number | null = null;
+	let drawerFullScreen = false;
+	let drawerViewportHeightPx: number | null = null;
+
+	function updateDrawerMetrics() {
+		if (typeof window === 'undefined' || !configOpen) return;
+		const viewportHeight = Math.floor(window.visualViewport?.height ?? window.innerHeight);
+		if (!viewportHeight) return;
+		const headerBottom = workbenchHeaderEl
+			? Math.max(0, Math.ceil(workbenchHeaderEl.getBoundingClientRect().bottom))
+			: 0;
+		if (headerBottom <= 0) {
+			drawerFullScreen = false;
+			drawerMaxHeightPx = null;
+			drawerViewportHeightPx = null;
+			return;
+		}
+		const available = Math.floor(viewportHeight - headerBottom);
+		if (available < MIN_ANCHORED_DRAWER_HEIGHT) {
+			drawerFullScreen = true;
+			drawerViewportHeightPx = viewportHeight;
+			drawerMaxHeightPx = viewportHeight;
+		} else {
+			drawerFullScreen = false;
+			drawerViewportHeightPx = null;
+			drawerMaxHeightPx = available;
+		}
+	}
+
+	function observeHeader(node: HTMLElement) {
+		workbenchHeaderEl = node;
+		const ro =
+			typeof ResizeObserver !== 'undefined'
+				? new ResizeObserver(() => {
+						if (configOpen) updateDrawerMetrics();
+					})
+				: null;
+		ro?.observe(node);
+		if (configOpen) updateDrawerMetrics();
+		return {
+			destroy() {
+				ro?.disconnect();
+				if (workbenchHeaderEl === node) workbenchHeaderEl = null;
+			}
+		};
+	}
+
+	$: if (configOpen) {
+		void [mode, dirty, error, sourceBranch, input.candidates.length];
+		tick().then(updateDrawerMetrics);
+	} else {
+		drawerFullScreen = false;
+		drawerMaxHeightPx = null;
+		drawerViewportHeightPx = null;
+	}
+
+	$: configSummaryText = input.candidates
+		.map((candidate, idx) => {
+			const prefix = mode === 'prompts' ? `${String.fromCharCode(65 + idx)}: ` : '';
+			return `${prefix}${modelName(candidate.model_id)} · ${thinkingLabel(candidate.thinking, findModel(candidate.model_id), t)}`;
+		})
+		.join(' / ');
+	$: promptCharCount = nonWhitespaceChars(input.candidates[0]?.prompt ?? '');
+
 	// 收藏方案弹窗
 	let showSavePlanModal = false;
 	let savePlanTarget: TrialLane | null = null;
@@ -133,6 +201,33 @@
 	$: isCompareLayout = mode !== 'single' || lanes.length > 1;
 	$: hasAnyModalOpen =
 		showSampleModal || showHistoryModal || showPlansModal || showSavePlanModal || showAdoptModal;
+	$: reusableLanes = !sourceBranch && dirty ? findReusableLanes(input, lanes) : [];
+	$: reusableTrialIds = reusableLanes.map((l) => l.trial.id);
+	$: freshCandidateCount = Math.max(0, input.candidates.length - reusableLanes.length);
+	$: reuseNotice = reusableLanes.length
+		? freshCandidateCount > 0
+			? $i18n.t('将沿用已完成的 {{names}} 初读结果，仅生成新增 {{count}} 项', {
+					names: reusableLanes.map((l) => laneTitle(l)).join('、'),
+					count: freshCandidateCount
+				})
+			: $i18n.t('将直接沿用已完成的 {{names}} 初读结果，无需重新生成', {
+					names: reusableLanes.map((l) => laneTitle(l)).join('、')
+				})
+		: '';
+	$: drawerRunLabel = sourceBranch
+		? $i18n.t('从所选节点开始测试')
+		: reusableLanes.length > 0
+			? freshCandidateCount === 0
+				? $i18n.t('直接对比已有结果')
+				: mode === 'prompts'
+					? $i18n.t('仅测试新增 {{count}} 个方案', { count: freshCandidateCount })
+					: $i18n.t('仅测试新增 {{count}} 个模型', { count: freshCandidateCount })
+			: isCompareLayout
+				? $i18n.t('开始并行测试')
+				: hasStarted
+					? $i18n.t('用新配置重新初读')
+					: $i18n.t('保存并开始初读');
+	$: headerDirtyRunLabel = reusableLanes.length > 0 ? drawerRunLabel : $i18n.t('用新配置重新测试');
 
 	// 检查工作台当前编辑是否与作业草稿存在未应用的差异
 	$: differsFromPreparation = (() => {
@@ -272,9 +367,12 @@
 			}
 		})();
 
+		window.visualViewport?.addEventListener('resize', updateDrawerMetrics);
+
 		return () => {
 			disposed = true;
 			clearTimeout(timer);
+			window.visualViewport?.removeEventListener('resize', updateDrawerMetrics);
 		};
 	});
 
@@ -329,6 +427,7 @@
 		}
 		mode = nextMode;
 		saved = false;
+		runKey = null;
 	}
 
 	async function saveWorkbench(): Promise<TeachingWorkbench | null> {
@@ -407,7 +506,7 @@
 		}
 	}
 
-	async function runTrial() {
+	async function runTrial(forceFresh = false) {
 		if (!work || busy || saving) return;
 		if (!sourceBranch) {
 			const minRequired = Math.max(1, draftMinChars || 0);
@@ -425,6 +524,7 @@
 
 		saving = true;
 		error = '';
+		const reuseIds = !forceFresh && !sourceBranch ? reusableTrialIds : [];
 		try {
 			if (!runKey) {
 				await saveWorkbench();
@@ -436,7 +536,8 @@
 				{
 					expected_revision: work.revision,
 					idempotency_key: runKey,
-					...(sourceBranch ?? {})
+					...(sourceBranch ?? {}),
+					...(reuseIds.length ? { reuse_trial_ids: reuseIds } : {})
 				}
 			);
 			runKey = null;
@@ -446,8 +547,9 @@
 			chooseGroup(group);
 			configOpen = false;
 			mobileTab = 'chat';
-			if (lanes[0]?.trial.state.baseline === null) {
-				await Promise.all(lanes.map((l) => act(l, 'confirm', group.payload.sample)));
+			const pendingLanes = lanes.filter((l) => l.trial.state.baseline === null);
+			if (pendingLanes.length) {
+				await Promise.all(pendingLanes.map((l) => act(l, 'confirm', group.payload.sample)));
 			}
 		} catch (e) {
 			error = explainTrialError(e);
@@ -535,6 +637,7 @@
 		};
 		mode = deriveMode(input);
 		saved = false;
+		runKey = null;
 	}
 
 	function openSavePlan(lane: TrialLane) {
@@ -632,6 +735,7 @@
 		};
 		mode = 'single';
 		saved = false;
+		runKey = null;
 		showPlansModal = false;
 		configOpen = true;
 		toast.success($i18n.t('已载入方案「{{name}}」', { name: plan.name }));
@@ -688,6 +792,7 @@
 </script>
 
 <svelte:window
+	on:resize={updateDrawerMetrics}
 	on:keydown={(e) => {
 		if (e.key === 'Escape' && configOpen && !hasAnyModalOpen) {
 			configOpen = false;
@@ -756,136 +861,146 @@
 
 			<!-- 唯一吸顶工作台控制与配置拉手栏（与下方抽屉无缝贴合） -->
 			<header
-				class="sticky top-0 z-30 border-b border-[#DCE2E9] bg-white/95 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95"
+				use:observeHeader
+				class="sticky top-0 {drawerFullScreen
+					? 'z-40'
+					: 'z-30'} border-b border-[#DCE2E9] dark:border-gray-800"
 			>
-				<div
-					class="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-2.5 px-4 py-2 sm:px-6"
-				>
-					<!-- 左侧三态模式切换 -->
+				<div class="bg-white/95 backdrop-blur dark:bg-gray-900/95">
 					<div
-						role="tablist"
-						aria-label={$i18n.t('试教模式')}
-						class="inline-flex rounded-lg border border-[#DCE2E9] bg-[#F5F7FA] p-0.5 text-xs font-medium dark:border-gray-700 dark:bg-gray-850"
+						class="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-2.5 px-4 py-2 sm:px-6"
 					>
-						{#each [{ id: 'single', label: '单方案试教' }, { id: 'models', label: '多模型对比' }, { id: 'prompts', label: '提示词 A/B' }] as tab}
-							{@const active = mode === tab.id}
-							<button
-								type="button"
-								role="tab"
-								aria-selected={active}
-								disabled={busy || saving}
-								on:click={() => switchMode(tab.id as TrialMode)}
-								class="rounded-md px-3 py-1 transition disabled:opacity-50 {active
-									? 'bg-[#20406A] text-white shadow-2xs dark:bg-sky-500 dark:text-gray-950'
-									: 'text-[#647084] hover:text-[#253448] dark:text-gray-300 dark:hover:text-white'}"
-							>
-								{$i18n.t(tab.label)}
-							</button>
-						{/each}
-					</div>
-
-					<!-- 中部融合配置触发器（直接对应下方抽屉） -->
-					<div
-						class="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-2 sm:justify-start"
-					>
-						<button
-							type="button"
-							aria-expanded={configOpen}
-							aria-controls="trial-config-drawer"
-							on:click={() => (configOpen = !configOpen)}
-							class="inline-flex min-w-0 max-w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition {configOpen
-								? 'border-[#20406A] bg-[#20406A]/8 text-[#20406A] dark:border-sky-400 dark:bg-sky-500/15 dark:text-sky-200'
-								: dirty
-									? 'border-amber-300 bg-amber-50/70 text-[#253448] hover:border-amber-400 dark:border-amber-800 dark:bg-amber-950/30 dark:text-gray-100'
-									: 'border-[#DCE2E9] bg-[#FAFBFD] text-[#253448] hover:border-[#20406A]/50 dark:border-gray-700 dark:bg-gray-850 dark:text-gray-200'}"
+						<!-- 左侧三态模式切换 -->
+						<div
+							role="tablist"
+							aria-label={$i18n.t('试教模式')}
+							class="inline-flex rounded-lg border border-[#DCE2E9] bg-[#F5F7FA] p-0.5 text-xs font-medium dark:border-gray-700 dark:bg-gray-850"
 						>
-							<span
-								class="h-1.5 w-1.5 shrink-0 rounded-full {dirty
-									? 'bg-[#FF6A45]'
-									: unsaved
-										? 'bg-amber-500'
-										: 'bg-[#20406A]/45 dark:bg-sky-400/60'}"
-							></span>
-							<span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 truncate">
-								{#each input.candidates as candidate, idx}
-									<span class="truncate font-medium">
-										{mode === 'prompts' ? `${String.fromCharCode(65 + idx)}: ` : ''}{modelName(
-											candidate.model_id
-										)} · {thinkingLabel(candidate.thinking, findModel(candidate.model_id), t)}
-									</span>
-									{#if idx < input.candidates.length - 1}
-										<span class="text-gray-300 dark:text-gray-600">/</span>
-									{/if}
-								{/each}
-								<span class="text-[#647084] dark:text-gray-400">
-									· {$i18n.t('提示词')}
-									{nonWhitespaceChars(input.candidates[0]?.prompt ?? '')}
-									{$i18n.t('字')}
-								</span>
-							</span>
-							<span
-								class="ml-1 inline-flex shrink-0 items-center gap-1 font-medium text-[#20406A] dark:text-sky-300"
-							>
-								{$i18n.t('调整配置')}
-								<DisclosureChevron open={configOpen} />
-							</span>
-						</button>
+							{#each [{ id: 'single', label: '单方案试教' }, { id: 'models', label: '多模型对比' }, { id: 'prompts', label: '提示词 A/B' }] as tab}
+								{@const active = mode === tab.id}
+								<button
+									type="button"
+									role="tab"
+									aria-selected={active}
+									disabled={busy || saving}
+									on:click={() => switchMode(tab.id as TrialMode)}
+									class="rounded-md px-3 py-1 transition disabled:opacity-50 {active
+										? 'bg-[#20406A] text-white shadow-2xs dark:bg-sky-500 dark:text-gray-950'
+										: 'text-[#647084] hover:text-[#253448] dark:text-gray-300 dark:hover:text-white'}"
+								>
+									{$i18n.t(tab.label)}
+								</button>
+							{/each}
+						</div>
 
-						{#if dirty}
-							<EduBadge tone="amber" soft>{$i18n.t('配置已修改')}</EduBadge>
+						<!-- 中部融合配置触发器（直接对应下方抽屉） -->
+						<div
+							class="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-2 sm:justify-start"
+						>
 							<button
 								type="button"
-								class={RW_BTN_SECONDARY}
-								disabled={busy}
-								on:click={handleRestoreCurrentConfig}
+								aria-expanded={configOpen}
+								aria-controls="trial-config-drawer"
+								on:click={() => (configOpen = !configOpen)}
+								class="inline-flex min-w-0 max-w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition {configOpen
+									? 'border-[#20406A] bg-[#20406A]/8 text-[#20406A] dark:border-sky-400 dark:bg-sky-500/15 dark:text-sky-200'
+									: dirty
+										? 'border-amber-300 bg-amber-50/70 text-[#253448] hover:border-amber-400 dark:border-amber-800 dark:bg-amber-950/30 dark:text-gray-100'
+										: 'border-[#DCE2E9] bg-[#FAFBFD] text-[#253448] hover:border-[#20406A]/50 dark:border-gray-700 dark:bg-gray-850 dark:text-gray-200'}"
 							>
-								{$i18n.t('还原配置')}
+								<span
+									class="h-1.5 w-1.5 shrink-0 rounded-full {dirty
+										? 'bg-[#FF6A45]'
+										: unsaved
+											? 'bg-amber-500'
+											: 'bg-[#20406A]/45 dark:bg-sky-400/60'}"
+								></span>
+								<span class="flex min-w-0 items-center gap-1.5 overflow-hidden">
+									{#if mode === 'models' && input.candidates.length > 1}
+										<span class="shrink-0 font-medium sm:hidden">
+											{$i18n.t('对比模型')} ({input.candidates.length})
+										</span>
+										<span
+											class="hidden min-w-0 truncate font-medium sm:inline"
+											title={configSummaryText}
+										>
+											{configSummaryText}
+										</span>
+									{:else}
+										<span class="min-w-0 truncate font-medium" title={configSummaryText}>
+											{configSummaryText}
+										</span>
+									{/if}
+									<span class="shrink-0 text-[#647084] dark:text-gray-400">
+										· {$i18n.t('提示词')}
+										{promptCharCount}
+										{$i18n.t('字')}
+									</span>
+								</span>
+								<span
+									class="ml-1 inline-flex shrink-0 items-center gap-1 font-medium text-[#20406A] dark:text-sky-300"
+								>
+									{$i18n.t('调整配置')}
+									<DisclosureChevron open={configOpen} />
+								</span>
 							</button>
-						{/if}
-					</div>
 
-					<!-- 右侧唯一收起态运行按钮（抽屉打开时隐藏，避免主按钮重复） -->
-					{#if !configOpen}
-						<div class="flex shrink-0 items-center gap-2">
 							{#if dirty}
-								<button
-									type="button"
-									disabled={busy || saving}
-									on:click={runTrial}
-									class={RW_BTN_PRIMARY_SM}
-								>
-									{$i18n.t('用新配置重新测试')}
-								</button>
-							{:else if sourceBranch}
-								<button
-									type="button"
-									disabled={busy || saving}
-									on:click={runTrial}
-									class={RW_BTN_PRIMARY_SM}
-								>
-									{$i18n.t('从此节点开始测试')}
-								</button>
-							{:else if isCompareLayout && !hasStarted}
-								<button
-									type="button"
-									disabled={busy || saving}
-									on:click={runTrial}
-									class={RW_BTN_PRIMARY_SM}
-								>
-									{$i18n.t('开始并行测试')}
-								</button>
-							{:else if hasStarted}
+								<EduBadge tone="amber" soft>{$i18n.t('配置已修改')}</EduBadge>
 								<button
 									type="button"
 									class={RW_BTN_SECONDARY}
-									disabled={busy || saving}
-									on:click={runTrial}
+									disabled={busy}
+									on:click={handleRestoreCurrentConfig}
 								>
-									{$i18n.t('重新初读')}
+									{$i18n.t('还原配置')}
 								</button>
 							{/if}
 						</div>
-					{/if}
+
+						<!-- 右侧唯一收起态运行按钮（抽屉打开时隐藏，避免主按钮重复） -->
+						{#if !configOpen}
+							<div class="flex shrink-0 items-center gap-2">
+								{#if dirty}
+									<button
+										type="button"
+										disabled={busy || saving}
+										on:click={() => runTrial()}
+										class={RW_BTN_PRIMARY_SM}
+									>
+										{headerDirtyRunLabel}
+									</button>
+								{:else if sourceBranch}
+									<button
+										type="button"
+										disabled={busy || saving}
+										on:click={() => runTrial()}
+										class={RW_BTN_PRIMARY_SM}
+									>
+										{$i18n.t('从此节点开始测试')}
+									</button>
+								{:else if isCompareLayout && !hasStarted}
+									<button
+										type="button"
+										disabled={busy || saving}
+										on:click={() => runTrial()}
+										class={RW_BTN_PRIMARY_SM}
+									>
+										{$i18n.t('开始并行测试')}
+									</button>
+								{:else if hasStarted}
+									<button
+										type="button"
+										class={RW_BTN_SECONDARY}
+										disabled={busy || saving}
+										on:click={() => runTrial(true)}
+									>
+										{$i18n.t('重新初读')}
+									</button>
+								{/if}
+							</div>
+						{/if}
+					</div>
 				</div>
 
 				{#if sourceBranch || error}
@@ -914,7 +1029,7 @@
 											<button
 												type="button"
 												disabled={busy || saving}
-												on:click={runTrial}
+												on:click={() => runTrial()}
 												class={RW_BTN_PRIMARY_SM}
 											>
 												{$i18n.t('从此节点开始测试')}
@@ -936,13 +1051,41 @@
 					</div>
 				{/if}
 
-				<!-- 锚定式浮层配置抽屉（无缝贴合配置栏下方展开） -->
+				<!-- 锚定式浮层配置抽屉（无缝贴合配置栏下方展开；窄屏/剩余空间不足时全屏贴合） -->
 				{#if configOpen}
 					<section
 						id="trial-config-drawer"
 						aria-label={$i18n.t('AI 辅导配置')}
-						class="absolute inset-x-0 top-full z-30 flex max-h-[calc(100dvh-11rem)] flex-col overflow-hidden border-b border-[#DCE2E9] bg-[#F7F3EA] shadow-[0_20px_50px_rgba(21,49,78,0.16)] dark:border-gray-700 dark:bg-gray-900"
+						class={drawerFullScreen
+							? 'fixed inset-x-0 top-0 z-40 flex h-[100dvh] flex-col overflow-hidden bg-[#F7F3EA] dark:bg-gray-900'
+							: `absolute inset-x-0 top-full z-30 flex flex-col overflow-hidden border-b border-[#DCE2E9] bg-[#F7F3EA] shadow-[0_20px_50px_rgba(21,49,78,0.16)] dark:border-gray-700 dark:bg-gray-900 ${
+									drawerMaxHeightPx === null ? 'max-h-[calc(100dvh-11rem)]' : ''
+								}`}
+						style={drawerFullScreen
+							? drawerViewportHeightPx !== null
+								? `height: ${drawerViewportHeightPx}px;`
+								: undefined
+							: drawerMaxHeightPx !== null
+								? `max-height: ${drawerMaxHeightPx}px;`
+								: undefined}
 					>
+						{#if drawerFullScreen}
+							<div
+								class="flex shrink-0 items-center justify-between border-b border-[#DCE2E9] bg-white px-4 py-2.5 dark:border-gray-800 dark:bg-gray-900"
+							>
+								<span class="text-sm font-semibold text-[#253448] dark:text-gray-100">
+									{$i18n.t('AI 辅导配置')}
+								</span>
+								<button
+									type="button"
+									aria-label={$i18n.t('Close')}
+									on:click={() => (configOpen = false)}
+									class="rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+								>
+									<XMark className="size-4" />
+								</button>
+							</div>
+						{/if}
 						<TrialConfigPanel
 							bind:input
 							{mode}
@@ -954,20 +1097,14 @@
 							{saved}
 							isExistingAssignment={Boolean(preparation.assignment_id)}
 							showCollapse={true}
-							runLabel={$i18n.t(
-								sourceBranch
-									? '从所选节点开始测试'
-									: isCompareLayout
-										? '开始并行测试'
-										: hasStarted
-											? '用新配置重新初读'
-											: '保存并开始初读'
-							)}
+							runLabel={drawerRunLabel}
+							{reuseNotice}
 							on:change={() => {
 								saved = false;
+								runKey = null;
 							}}
 							on:saveOnly={handleSaveOnly}
-							on:run={runTrial}
+							on:run={() => runTrial()}
 							on:close={() => (configOpen = false)}
 						/>
 					</section>
@@ -1084,7 +1221,7 @@
 							{busy}
 							{saving}
 							hasSourceBranch={Boolean(sourceBranch)}
-							on:start={runTrial}
+							on:start={() => runTrial()}
 							on:restoreBaseline={() => {
 								if (activeBaseline !== null) input = { ...input, sample: activeBaseline };
 							}}

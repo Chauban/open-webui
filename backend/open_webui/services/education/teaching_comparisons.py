@@ -29,6 +29,7 @@ from open_webui.services.education.teaching_runtime import (
     validate_binding,
 )
 from open_webui.services.education.teaching_trials import serialize_trial
+from open_webui.services.education.writing_context import normalize_draft_paragraphs
 
 
 def record(row):
@@ -108,6 +109,27 @@ def comparison_view(row, user, db):
     }
 
 
+def _ready_first_read_event(trial, normalized_sample, db):
+    if not normalized_sample or trial.state.get('baseline') != normalized_sample:
+        return None
+    events = (
+        db.query(TeachingTrialEvent)
+        .filter_by(trial_id=trial.id)
+        .order_by(TeachingTrialEvent.sequence.desc())
+        .all()
+    )
+    for event in events:
+        call = event.call or {}
+        if (
+            call.get('purpose') == 'first_read'
+            and call.get('status') == 'ready'
+            and not event.state.get('running_event_id')
+            and event.state.get('baseline') == normalized_sample
+        ):
+            return event
+    return None
+
+
 async def run_comparison(request, user, work_id, form, db):
     work = await run_in_threadpool(authorized_work, user, work_id, db, lock=True)
     digest = fingerprint(form.model_dump())
@@ -133,6 +155,18 @@ async def run_comparison(request, user, work_id, form, db):
         state.update(status='active' if state['baseline'] is not None else 'draft', running_event_id=None)
         state.pop('submission_preview', None)
     state['draft_min_chars'] = preparation.payload['assignment'].get('draft_min_chars', 0)
+
+    reusable_donors = []
+    if form.reuse_trial_ids and form.source_trial_id is None:
+        normalized_sample = '\n'.join(normalize_draft_paragraphs(payload.sample))
+        for reuse_id in list(dict.fromkeys(form.reuse_trial_ids)):
+            donor = owned(TeachingTrialSession, reuse_id, user, db)
+            if donor.preparation_id != work.preparation_id:
+                raise HTTPException(409, 'Reused trial does not belong to this preparation')
+            donor_event = _ready_first_read_event(donor, normalized_sample, db)
+            if donor_event is not None:
+                reusable_donors.append((donor, donor_event))
+
     configs = []
     for candidate in payload.candidates:
         if candidate.web_search:
@@ -151,24 +185,76 @@ async def run_comparison(request, user, work_id, form, db):
         )
         await validate_binding(request, user, config)
         configs.append(config)
+
     ids = []
-    for config in configs:
+    consumed_donors = set()
+    now = int(time.time())
+    for index, config in enumerate(configs):
         tid = str(uuid.uuid4())
         ids.append(tid)
-        db.add(
-            TeachingTrialSession(
-                id=tid,
-                owner_id=user.id,
-                preparation_id=work.preparation_id,
-                config=config,
-                fingerprint=config_fingerprint(config),
-                sequence=0,
-                state=copy.deepcopy(state),
-                source_trial_id=form.source_trial_id,
-                source_sequence=form.source_sequence,
-                created_at=int(time.time()),
+        fp = config_fingerprint(config)
+        matched = None
+        if form.source_trial_id is None:
+            matched = next(
+                (
+                    (donor, donor_event)
+                    for donor, donor_event in reusable_donors
+                    if donor.id not in consumed_donors and donor.fingerprint == fp
+                ),
+                None,
             )
-        )
+        if matched is not None:
+            donor, donor_event = matched
+            consumed_donors.add(donor.id)
+            reused_state = copy.deepcopy(donor_event.state)
+            reused_state.update(status='active', running_event_id=None, draft_min_chars=state['draft_min_chars'])
+            reused_state.pop('submission_preview', None)
+            db.add(
+                TeachingTrialSession(
+                    id=tid,
+                    owner_id=user.id,
+                    preparation_id=work.preparation_id,
+                    config=config,
+                    fingerprint=fp,
+                    sequence=1,
+                    state=reused_state,
+                    source_trial_id=donor.id,
+                    source_sequence=donor_event.sequence,
+                    created_at=now,
+                )
+            )
+            db.add(
+                TeachingTrialEvent(
+                    id=str(uuid.uuid4()),
+                    trial_id=tid,
+                    sequence=1,
+                    idempotency_key=f'reuse:{form.idempotency_key}:{index}',
+                    request_hash=donor_event.request_hash,
+                    action='confirm',
+                    state=copy.deepcopy(reused_state),
+                    call={
+                        **copy.deepcopy(donor_event.call),
+                        'reused_from_trial_id': donor.id,
+                        'reused_from_event_id': donor_event.id,
+                    },
+                    created_at=now,
+                )
+            )
+        else:
+            db.add(
+                TeachingTrialSession(
+                    id=tid,
+                    owner_id=user.id,
+                    preparation_id=work.preparation_id,
+                    config=config,
+                    fingerprint=fp,
+                    sequence=0,
+                    state=copy.deepcopy(state),
+                    source_trial_id=form.source_trial_id,
+                    source_sequence=form.source_sequence,
+                    created_at=now,
+                )
+            )
     row = TeachingComparison(
         id=str(uuid.uuid4()),
         owner_id=user.id,
@@ -177,7 +263,7 @@ async def run_comparison(request, user, work_id, form, db):
         request_hash=digest,
         payload=payload.model_dump(),
         trial_ids=ids,
-        created_at=int(time.time()),
+        created_at=now,
     )
     db.add(row)
     db.commit()

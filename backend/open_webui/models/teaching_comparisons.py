@@ -48,11 +48,14 @@ class RunComparison(StrictModel):
     idempotency_key: str = Field(min_length=8, max_length=128)
     source_trial_id: str | None = None
     source_sequence: int | None = Field(default=None, ge=1)
+    reuse_trial_ids: list[str] = Field(default_factory=list, max_length=3)
 
     @model_validator(mode='after')
     def source_pair(self):
         if (self.source_trial_id is None) != (self.source_sequence is None):
             raise ValueError('Select a completed source node')
+        if self.source_trial_id is not None and self.reuse_trial_ids:
+            raise ValueError('Cannot combine branching with reused trials')
         return self
 
 
