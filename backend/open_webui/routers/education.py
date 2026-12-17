@@ -102,6 +102,7 @@ from open_webui.models.education import (
     CoachingStyle,
     TaskMode,
     PersonalWorkspaceListItem,
+    ProfileEvidenceSnapshotModel,
     ProvenanceCreateForm,
     ProvenanceSegmentModel,
     ReflectionQuestionSetItem,
@@ -176,7 +177,12 @@ from open_webui.services.education.ai_steps import (
     resolve_coaching_thinking,
 )
 from open_webui.services.education.profile import PROFILE_METRIC_VERSION
-from open_webui.services.education.scoring import assignment_scoring, review_scoring_assignment, review_for_scoring
+from open_webui.services.education.scoring import (
+    assignment_scoring,
+    build_review_assignment,
+    review_for_scoring,
+    review_scoring_assignment,
+)
 from open_webui.services.education.revision_items import (
     build_first_read_distribution,
     is_same_as_draft,
@@ -507,6 +513,23 @@ def _get_submission_or_404(submission_id: str, db: Session) -> SubmissionModel:
     if submission is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Submission not found')
     return submission
+
+
+def _get_submission_evidence_or_409(submission: SubmissionModel, db: Session) -> ProfileEvidenceSnapshotModel:
+    snapshot = Education.get_latest_profile_evidence_snapshot(submission.id, db=db)
+    if snapshot is None:
+        raise HTTPException(409, 'Submission evidence snapshot is missing')
+    facts = snapshot.evidence_json
+    if (
+        facts.submission_id != submission.id
+        or facts.assignment_id != submission.assignment_id
+        or facts.student_id != submission.student_id
+        or facts.writing_session_id != submission.writing_session_id
+        or facts.round_no != submission.round_no
+        or facts.document.final_version_id != submission.final_version_id
+    ):
+        raise HTTPException(409, 'Submission evidence does not match the submitted version')
+    return snapshot
 
 
 def _build_student_review_view(assignment, student_id: str, db: Session) -> tuple[Optional[dict], Optional[int]]:
@@ -3571,12 +3594,7 @@ async def get_submission_detail(
     analysis = await get_materialized_submission_analysis(submission, session, db)
     reflection = Education.get_micro_reflection_by_id(submission.micro_reflection_id, db=db)
     review = Education.get_submission_review_by_submission_id(submission.id, db=db)
-    evidence = Education.get_latest_profile_evidence_snapshot(submission.id, db=db)
-    if evidence is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail='Submission evidence snapshot is missing',
-        )
+    evidence = _get_submission_evidence_or_409(submission, db)
     prompt_timeline = submission.stats_json.get('prompt_timeline')
     if prompt_timeline is None:
         prompt_timeline = [message.model_dump() for message in evidence.evidence_json.conversation]
@@ -3586,13 +3604,7 @@ async def get_submission_detail(
     ]
     grading = review_scoring_assignment(assignment, review)
     review = review_for_scoring(review, grading)
-    assignment = AssignmentModel.model_validate(submission.stats_json['assignment_config']).model_copy(
-        update={
-            'scoring_mode': grading.scoring_mode,
-            'score_max': grading.score_max,
-            'rubric_schema': grading.rubric_schema,
-        }
-    )
+    assignment = build_review_assignment(grading, evidence.evidence_json)
     student = await Users.get_user_by_id(submission.student_id, db=db)
     note = await Notes.get_note_by_id(session.note_id, db=db)
     if note is None:
@@ -3674,9 +3686,7 @@ def _submission_process_catalog(scope, expected_final_version_id, db):
 
     if scope.submission.final_version_id != expected_final_version_id:
         raise HTTPException(409, 'The submission changed. Reload it before viewing the writing process.')
-    evidence = Education.get_latest_profile_evidence_snapshot(scope.submission.id, db=db)
-    if evidence is None or evidence.evidence_json.document.final_version_id != expected_final_version_id:
-        raise HTTPException(409, 'Submission evidence snapshot is missing')
+    evidence = _get_submission_evidence_or_409(scope.submission, db)
     return build_process_catalog(evidence.evidence_json.model_dump(mode='json'), scope.submission.stats_json)
 
 
@@ -3923,16 +3933,12 @@ async def save_submission_review(
         and form_data.review_status == 'pending'
     ):
         raise HTTPException(409, 'Published reviews cannot become drafts; save a correction instead')
-    assignment = review_scoring_assignment(assignment, previous_review)
-    scoring = assignment_scoring(assignment)
+    grading = review_scoring_assignment(assignment, previous_review)
+    scoring = assignment_scoring(grading)
     if form_data.expected_scoring_config != scoring:
         raise HTTPException(409, 'Scoring settings changed; reload before saving your review')
-    frozen_assignment = AssignmentModel.model_validate(submission.stats_json['assignment_config'])
-    assignment = frozen_assignment.model_copy(update={
-        'scoring_mode': scoring.scoring_mode,
-        'score_max': scoring.score_max,
-        'rubric_schema': scoring.rubric_schema,
-    })
+    evidence = _get_submission_evidence_or_409(submission, db)
+    assignment = build_review_assignment(grading, evidence.evidence_json)
     if form_data.review_status not in {'pending', 'reviewed', 'returned'}:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -3984,9 +3990,6 @@ async def save_submission_review(
         raise HTTPException(400, 'This submission has no reflection answers to score')
     if form_data.review_status == 'reviewed' and has_reflection and form_data.reflection_score is None:
         raise HTTPException(400, 'Reviewed submissions with reflection answers require a reflection score')
-    evidence = Education.get_latest_profile_evidence_snapshot(submission.id, db=db)
-    if evidence is None:
-        raise RuntimeError('Submission evidence snapshot is missing')
     # 提问质量同样必填,但只在这一轮真有 AI 对话时才有东西可评;没对话的
     # 提交给了分也不会用,直接拒掉,免得分数存进去却对不上任何提问。
     has_prompts = evidence_prompt_count(evidence.evidence_json) > 0

@@ -36,6 +36,85 @@ def grade(config, value):
     }
 
 
+@pytest.mark.parametrize('published', [False, True])
+def test_review_uses_submission_evidence_without_assignment_config(education_client, published):
+    client, teacher, other_teacher, student, _, factory = education_client
+    assignment, sid, _ = setup(client, teacher, student, mode='from_scratch', scoring='total')
+    submission_id = submit(client, assignment, sid).json()['submission_id']
+    detail_url = f'/api/v1/teacher/submissions/{submission_id}'
+    review_url = detail_url + '/review'
+    UserContext.current_user = teacher
+    if published:
+        result = client.post(review_url, json={**grade(scoring('total', 100), 90), 'overall_comment': '原评语'})
+        assert result.status_code == 200, result.text
+
+    with factory() as db:
+        row = db.get(Submission, submission_id)
+        stats = {k: v for k, v in row.stats_json.items() if k not in ('assignment_config', 'prompt_timeline')}
+        row.stats_json = stats
+        evidence = Education.get_latest_profile_evidence_snapshot(submission_id, db=db)
+        db.commit()
+
+    updated = client.patch(
+        f'/api/v1/assignments/{assignment["id"]}',
+        json={'title': '修改后的题目', 'description': '修改后的要求', **scoring('total', 50)},
+    )
+    assert updated.status_code == 200, updated.text
+    status = 'reviewed' if published else 'pending'
+    for scope in ({'classroom_id': assignment['classroom_id']}, {'assignment_id': assignment['id']}):
+        queue = client.get('/api/v1/teacher/review', params={'review_status': status, **scope}).json()
+        assert [item['submission']['id'] for item in queue['items']] == [submission_id]
+
+    result = client.get(detail_url)
+    assert result.status_code == 200, result.text
+    detail = result.json()
+    for key in ('id', 'title', 'description', 'task_mode', 'challenge_enabled'):
+        assert detail['assignment'][key] == assignment[key]
+    assert detail['final_version']['id'] == evidence.evidence_json.document.final_version_id
+    assert detail['final_version']['note_snapshot_text'] == evidence.evidence_json.document.content_text
+    params = {'expected_final_version_id': detail['final_version']['id']}
+    assert client.get(detail_url + '/process', params=params).status_code == 200
+    if published:
+        assert detail['review']['score'] == 90
+        assert detail['review']['overall_comment'] == '原评语'
+    maximum = 100 if published else 50
+    assert detail['assignment']['score_max'] == maximum
+    body = grade(scoring('total', maximum), maximum - 1)
+    UserContext.current_user = other_teacher
+    assert client.get(detail_url).status_code == 403
+    assert client.post(review_url, json=body).status_code == 403
+    UserContext.current_user = teacher
+    result = client.post(review_url, json=body)
+    assert result.status_code == 200, result.text
+    assert client.get(detail_url).json()['review']['score'] == maximum - 1
+    with factory() as db:
+        assert db.get(Submission, submission_id).stats_json == stats
+        assert Education.get_latest_profile_evidence_snapshot(submission_id, db=db) == evidence
+
+
+@pytest.mark.parametrize('missing', [True, False])
+def test_review_requires_matching_submission_evidence(education_client, monkeypatch, missing):
+    client, teacher, _, student, _, factory = education_client
+    assignment, sid, _ = setup(client, teacher, student, mode='from_scratch', scoring='total')
+    submitted = submit(client, assignment, sid).json()
+    submission_id = submitted['submission_id']
+    with factory() as db:
+        snapshot = Education.get_latest_profile_evidence_snapshot(submission_id, db=db)
+    snapshot.evidence_json.document.final_version_id = 'another-version'
+    monkeypatch.setattr(
+        Education, 'get_latest_profile_evidence_snapshot', lambda *args, **kwargs: None if missing else snapshot
+    )
+
+    UserContext.current_user = teacher
+    url = f'/api/v1/teacher/submissions/{submission_id}'
+    assert client.get(url).status_code == 409
+    params = {'expected_final_version_id': submitted['final_version_id']}
+    assert client.get(url + '/process', params=params).status_code == 409
+    assert client.post(url + '/review', json=grade(scoring('total', 100), 90)).status_code == 409
+    with factory() as db:
+        assert Education.get_submission_review_by_submission_id(submission_id, db=db) is None
+
+
 @pytest.mark.parametrize('mode', ['from_scratch', 'revise_argument'])
 @pytest.mark.parametrize('initial_mode', ['dimensions', 'total'])
 def test_pending_uses_new_scoring_and_published_grades_keep_their_standard(education_client, monkeypatch, mode, initial_mode):
