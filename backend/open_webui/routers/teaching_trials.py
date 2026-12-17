@@ -1,8 +1,12 @@
 """Teacher-only preparation and trial API; imported after education dependencies."""
 
+import io
+import time
+import uuid
 from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from open_webui.internal.db import get_session
 from open_webui.models.config import Config
 from open_webui.models.teaching_comparisons import (
@@ -14,6 +18,7 @@ from open_webui.models.teaching_comparisons import (
     SavePlan,
     SaveWorkbench,
     TeachingComparison,
+    TeachingTrialMaterial,
 )
 from open_webui.models.teaching_trials import (
     AdoptRevision,
@@ -284,6 +289,116 @@ def open_workbench(form: OpenWorkbench, user=Depends(teacher), db: Session = Dep
 @router.put('/teacher/teaching-workbenches/{work_id}')
 def save_workbench(work_id: str, form: SaveWorkbench, user=Depends(teacher), db: Session = Depends(get_session)):
     return comparisons.save_work(user, work_id, form, db)
+
+
+TRIAL_SAMPLE_EXTENSIONS = frozenset(('.txt', '.md', '.docx', '.doc', '.pdf', '.png', '.jpg', '.jpeg', '.webp'))
+TRIAL_IMAGE_EXTENSIONS = frozenset(('.png', '.jpg', '.jpeg', '.webp'))
+
+
+@router.post('/teacher/teaching-workbenches/{work_id}/import-sample')
+async def import_workbench_sample(
+    work_id: str, file: UploadFile = File(...), user=Depends(teacher), db: Session = Depends(get_session)
+):
+    from open_webui.services.education import materials
+    from open_webui.services.education.draft_import import DraftImageError
+    from open_webui.services.education.materials import (
+        MAX_BYTES,
+        VISUAL_KINDS,
+        bind_material_document_nodes,
+        build_material_bundle_bytes,
+        material_view,
+        parse_document,
+        try_convert_docx_to_pdf,
+    )
+    from open_webui.services.education.writing_context import DraftFileError
+
+    work = comparisons.authorized_work(user, work_id, db)
+    db.commit()
+
+    filename = Path(file.filename or 'sample.txt').name
+    suffix = Path(filename).suffix.lower()
+    if suffix not in TRIAL_SAMPLE_EXTENSIONS:
+        raise HTTPException(400, '试教样稿导入支持 .txt、.md、.docx、.doc、.pdf 及常见图片格式。')
+    limit = 10 * 1024 * 1024 if suffix in ('.txt', '.md', '.doc') or suffix in TRIAL_IMAGE_EXTENSIONS else MAX_BYTES
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(400, '文件超过大小限制，请精简后再导入。')
+    try:
+        parsed = await run_in_threadpool(parse_document, filename, data)
+    except (DraftFileError, DraftImageError) as error:
+        raise HTTPException(400, str(error)) from error
+    text = (parsed.text or '').strip()
+    if not text and not parsed.images:
+        raise HTTPException(400, '未能从文档中提取到正文文字或图片内容。')
+
+    derived_pdf = (
+        await run_in_threadpool(try_convert_docx_to_pdf, data)
+        if suffix == '.docx' and parsed.needs_derived_pdf
+        else None
+    )
+    for block in parsed.blocks:
+        if block.kind in VISUAL_KINDS:
+            block.status = 'unread'
+            block.detail = '原图已保存；支持视觉的模型将直接阅读原图。'
+    identifier = str(uuid.uuid4())
+    bundle_bytes = await run_in_threadpool(build_material_bundle_bytes, data, parsed, derived_pdf=derived_pdf)
+    _, path = await run_in_threadpool(materials.Storage.upload_file, io.BytesIO(bundle_bytes), f'trial-material-{identifier}.zip', {})
+    try:
+        comparisons.authorized_work(user, work_id, db)
+        bind_material_document_nodes(parsed, identifier)
+        row = TeachingTrialMaterial(
+            id=identifier,
+            owner_id=user.id,
+            workbench_id=work.id,
+            filename=filename,
+            bundle_path=path,
+            data={
+                'blocks': [b.model_dump() for b in parsed.blocks],
+                'document': parsed.document,
+                'has_derived_pdf': bool(derived_pdf),
+            },
+            created_at=int(time.time()),
+        )
+        db.add(row)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        await run_in_threadpool(materials.Storage.delete_file, path)
+        raise
+
+    return {
+        'filename': filename,
+        'text': parsed.text,
+        'chars': len(''.join((parsed.text or '').split())),
+        'content_json': parsed.document,
+        'material': material_view(row),
+        'image_count': sum(1 for b in parsed.blocks if b.image),
+        'has_native_pdf': suffix == '.pdf' or bool(derived_pdf),
+        'has_charts': any(b.kind == 'chart' for b in parsed.blocks),
+    }
+
+
+@router.get('/teacher/teaching-trial-materials/{material_id}/assets/{asset}')
+async def get_trial_material_asset(
+    material_id: str, asset: str, user=Depends(teacher), db: Session = Depends(get_session)
+):
+    from open_webui.services.education.materials import read_asset
+
+    if asset == 'derived.pdf':
+        raise HTTPException(404, 'Material asset not found')
+    row = db.get(TeachingTrialMaterial, material_id)
+    if row is None or row.owner_id != user.id:
+        raise HTTPException(404, 'Material not found')
+    data = await run_in_threadpool(read_asset, row, asset)
+    return Response(
+        data,
+        media_type='application/octet-stream' if asset == 'original' else 'image/jpeg',
+        headers={
+            'Content-Disposition': f"attachment; filename*=UTF-8''{quote(row.filename if asset == 'original' else asset)}",
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+        },
+    )
 
 
 @router.get('/teacher/teaching-workbenches/{work_id}/comparisons')

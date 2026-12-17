@@ -28,10 +28,20 @@ from open_webui.services.education.ai_steps import available_models
 from open_webui.utils.model_identity import default_model_names, original_model_name, staff_model_name
 from open_webui.services.education.teaching_config import lock_assignment
 from open_webui.services.education.materials import (
-    material_context, model_materials, apply_image_reading_policy,
+    apply_image_reading_policy,
+    build_multimodal_draft_parts,
+    context_material_ids,
+    detect_unmodified_pdf_source,
+    load_writing_bundle_paths,
+    make_bundle_loader,
+    material_context,
+    model_materials,
+    resolve_multimodal_mode,
+    sanitize_provider_payload_for_audit,
+    snapshot_materials,
 )
 
-EXECUTION_VERSION = 'argument-teaching-2026-11-08.material-data-1'
+EXECUTION_VERSION = 'argument-teaching-2026-12-16.multimodal-1'
 # Explicit public generation fields; credentials and arbitrary headers cannot be frozen.
 GENERATION_KEYS = frozenset(
     (
@@ -163,7 +173,7 @@ async def resolve_model_binding(request, user, model_id, policy):
         'filter_fingerprint': filter_fingerprint,
         'thinking_support': model.get('thinking_support') or {},
         'thinking_format': model.get('thinking_format'),
-        'capabilities': {k: v for k, v in (meta.get('capabilities') or {}).items() if k in ('reasoning', 'vision')},
+        'capabilities': {k: v for k, v in (meta.get('capabilities') or {}).items() if k in ('reasoning', 'vision', 'pdf_input')},
     }
 
 
@@ -226,7 +236,21 @@ def system_context(config):
     )
 
 
-def build_messages(config, stage, source, dialogue, materials=None, image_reading_enabled=False):
+def build_messages(
+    config,
+    stage,
+    source,
+    dialogue,
+    materials=None,
+    image_reading_enabled=False,
+    *,
+    source_json=None,
+    load_asset=None,
+    is_unmodified_source=False,
+    single_pdf=None,
+    capabilities=None,
+    delivery_mode_out=None,
+):
     from open_webui.services.education.revision_reading import (
         FORMAT,
         PURPOSES,
@@ -240,7 +264,34 @@ def build_messages(config, stage, source, dialogue, materials=None, image_readin
     ]
     history = apply_image_reading_policy(history, image_reading_enabled)
     system = system_context(config)
+    caps = capabilities if capabilities is not None else ((config.get('binding') or {}).get('capabilities') or {})
     if stage == 'first_read':
+        mode = resolve_multimodal_mode(
+            caps,
+            image_reading_enabled,
+            has_pdf_source=bool(single_pdf),
+            is_unmodified_source=is_unmodified_source,
+        )
+        if load_asset is not None and mode in ('native_pdf', 'interleaved_vision'):
+            preamble = json.dumps({'相关讨论': history}, ensure_ascii=False) if history else ''
+            content, actual_mode = build_multimodal_draft_parts(
+                source,
+                source_json,
+                materials or [],
+                mode=mode,
+                load_asset=load_asset,
+                preamble=preamble,
+                single_pdf=single_pdf,
+            )
+            if actual_mode != 'text_only':
+                if delivery_mode_out is not None:
+                    delivery_mode_out.append(actual_mode)
+                return [
+                    {'role': 'system', 'content': system + '\n' + PURPOSES[stage] + '\n' + FORMAT},
+                    {'role': 'user', 'content': content},
+                ]
+        if delivery_mode_out is not None:
+            delivery_mode_out.append('text_only')
         return [
             {'role': 'system', 'content': system + '\n' + PURPOSES[stage] + '\n' + FORMAT},
             {
@@ -248,7 +299,21 @@ def build_messages(config, stage, source, dialogue, materials=None, image_readin
                 'content': json.dumps({'当前保存稿': source, '相关讨论': history}, ensure_ascii=False) + material_context(materials),
             },
         ]
-    return [{'role': 'system', 'content': system}, *attach_current_revision_draft(history, source, materials)]
+    return [
+        {'role': 'system', 'content': system},
+        *attach_current_revision_draft(
+            history,
+            source,
+            materials,
+            source_json=source_json,
+            capabilities=caps,
+            image_reading_enabled=image_reading_enabled,
+            load_asset=load_asset,
+            is_unmodified_source=is_unmodified_source,
+            single_pdf=single_pdf,
+            delivery_mode_out=delivery_mode_out,
+        ),
+    ]
 
 
 def install_binding(request, config, evidence, current_binding):
@@ -278,30 +343,29 @@ def record_provider_request(request, payload):
     evidence = getattr(request.state, 'teaching_evidence', None)
     if evidence is not None:
         # Provider payload contains no connection secrets; allowlist nevertheless.
+        filtered = {
+            k: v
+            for k, v in payload.items()
+            if k
+            in GENERATION_KEYS
+            | {
+                'model',
+                'messages',
+                'input',
+                'instructions',
+                'stream',
+                'reasoning',
+                'reasoning_effort',
+                'thinking',
+                'enable_thinking',
+                'max_output_tokens',
+                'response_format',
+                'tools',
+                'tool_choice',
+            }
+        }
         attempt = {
-            'request': copy.deepcopy(
-                {
-                    k: v
-                    for k, v in payload.items()
-                    if k
-                    in GENERATION_KEYS
-                    | {
-                        'model',
-                        'messages',
-                        'input',
-                        'instructions',
-                        'stream',
-                        'reasoning',
-                        'reasoning_effort',
-                        'thinking',
-                        'enable_thinking',
-                        'max_output_tokens',
-                        'response_format',
-                        'tools',
-                        'tool_choice',
-                    }
-                }
-            ),
+            'request': sanitize_provider_payload_for_audit(filtered),
             'started_at': int(time.time()),
         }
         evidence.setdefault('attempts', []).append(attempt)
@@ -354,6 +418,7 @@ def capture_formal(session, request_key, stage, db, *, user, user_text=None):
     source = (
         session.draft_baseline_text if stage == 'first_read' else ((note.data or {}).get('content') or {}).get('md', '')
     )
+    source_json = ((note.data or {}).get('baseline' if stage == 'first_read' else 'content') or {}).get('json')
     version = Education.get_latest_version(session.id, db=db)
     previous = (
         db.query(TeachingCall)
@@ -362,14 +427,18 @@ def capture_formal(session, request_key, stage, db, *, user, user_text=None):
         .first()
     )
     sequence = (db.query(func.max(TeachingCall.sequence)).filter_by(session_id=session.id).scalar() or 0) + 1
+    snapshots = snapshot_materials(session.id, db)
+    single_pdf, is_unmodified_source = detect_unmodified_pdf_source(source, source_json, snapshots)
     context = {
         'config': config,
-        'materials': model_materials(session.id, assignment.image_reading_enabled, db, document=((note.data or {}).get('baseline' if stage == 'first_read' else 'content') or {}).get('json')),
+        'materials': model_materials(session.id, assignment.image_reading_enabled, db, document=source_json),
+        'single_pdf': single_pdf,
+        'is_unmodified_source': is_unmodified_source,
         'image_reading_enabled': assignment.image_reading_enabled,
         'ai_revision_id': config['ai_revision_id'],
         'ai_revision': config['ai_revision'],
         'source_text': source,
-        'source_json': ((note.data or {}).get('baseline' if stage == 'first_read' else 'content') or {}).get('json'),
+        'source_json': source_json,
         'source_version_id': version.id if version and version.note_snapshot_text == source else None,
         'previous_text': previous.context['source_text'] if previous else session.draft_baseline_text,
         'purpose': stage,
@@ -511,9 +580,64 @@ async def execute(request, user, config, context, messages, stream=False):
     return await call_captured_model(request, user, context['purpose'], config, messages, stream=stream)
 
 
-def first_read_messages(config, source_text, stage, dialogue, materials=None):
+def first_read_messages(
+    config,
+    source_text,
+    stage,
+    dialogue,
+    materials=None,
+    *,
+    source_json=None,
+    load_asset=None,
+    is_unmodified_source=False,
+    single_pdf=None,
+    image_reading_enabled=False,
+    capabilities=None,
+    delivery_mode_out=None,
+):
     from open_webui.services.education.revision_reading import PURPOSES
 
+    history = [
+        {'role': m['role'], 'content': m.get('content') or ''}
+        for m in dialogue
+        if m.get('role') in ('user', 'assistant')
+    ]
+    caps = capabilities if capabilities is not None else ((config.get('binding') or {}).get('capabilities') or {})
+    mode = resolve_multimodal_mode(
+        caps,
+        image_reading_enabled,
+        has_pdf_source=bool(single_pdf),
+        is_unmodified_source=is_unmodified_source,
+    )
+    user_content = None
+    if load_asset is not None and mode in ('native_pdf', 'interleaved_vision'):
+        preamble = json.dumps({'相关讨论': history}, ensure_ascii=False) if history else ''
+        content, actual_mode = build_multimodal_draft_parts(
+            source_text,
+            source_json,
+            materials or [],
+            mode=mode,
+            load_asset=load_asset,
+            preamble=preamble,
+            single_pdf=single_pdf,
+        )
+        if actual_mode != 'text_only':
+            user_content = content
+            if delivery_mode_out is not None:
+                delivery_mode_out.append(actual_mode)
+    if user_content is None:
+        if delivery_mode_out is not None:
+            delivery_mode_out.append('text_only')
+        user_content = (
+            json.dumps(
+                {
+                    '当前保存稿': source_text,
+                    '相关讨论': history,
+                },
+                ensure_ascii=False,
+            )
+            + material_context(materials)
+        )
     return [
         {
             'role': 'system',
@@ -524,18 +648,7 @@ def first_read_messages(config, source_text, stage, dialogue, materials=None):
         },
         {
             'role': 'user',
-            'content': json.dumps(
-                {
-                    '当前保存稿': source_text,
-                    '相关讨论': [
-                        {'role': m['role'], 'content': m.get('content') or ''}
-                        for m in dialogue
-                        if m.get('role') in ('user', 'assistant')
-                    ],
-                },
-                ensure_ascii=False,
-            )
-            + material_context(materials),
+            'content': user_content,
         },
     ]
 
@@ -563,15 +676,31 @@ def finalize_first_read_output(context, raw, *, finish_reason=None, usage=None, 
     return feedback.model_dump()
 
 
-async def execute_first_read(request, user, config, context, dialogue):
+async def execute_first_read(request, user, config, context, dialogue, *, load_asset=None):
     context['output_contract'] = 'markdown-v1'
+    if load_asset is None:
+        load_asset = context.pop('_load_asset', None)
+    else:
+        context.pop('_load_asset', None)
+    material_ids = context_material_ids(context)
+    if load_asset is None and context.get('image_reading_enabled') and material_ids:
+        bundle_paths = await run_in_threadpool(load_writing_bundle_paths, material_ids)
+        load_asset = make_bundle_loader(bundle_paths)
+    delivery_mode_out = []
     messages = first_read_messages(
         config,
         context['source_text'],
         context['purpose'],
         dialogue,
         context.get('materials'),
+        source_json=context.get('source_json'),
+        load_asset=load_asset,
+        is_unmodified_source=bool(context.get('is_unmodified_source', False)),
+        single_pdf=context.get('single_pdf'),
+        image_reading_enabled=bool(context.get('image_reading_enabled')),
+        delivery_mode_out=delivery_mode_out,
     )
+    context['delivery_mode'] = delivery_mode_out[0] if delivery_mode_out else 'text_only'
     response = await execute(request, user, config, context, messages)
     choice = (response.get('choices') or [{}])[0]
     raw = (choice.get('message') or {}).get('content')
@@ -698,10 +827,18 @@ async def formal_first_read(request, user, session, assignment, form, db, dialog
         created_at=context['called_at'],
     )
     db.add(reading)
+    material_ids = context_material_ids(context)
+    bundle_paths = (
+        load_writing_bundle_paths(material_ids, db)
+        if context.get('image_reading_enabled') and material_ids
+        else {}
+    )
     db.commit()
     from open_webui.services.education.revision_reading import install_reading_retry_handler
     install_reading_retry_handler(request, reading.id, context)
     feedback = None
+    if bundle_paths:
+        context['_load_asset'] = make_bundle_loader(bundle_paths)
     try:
         feedback = await execute_first_read(request, user, config, context, relevant_dialogue)
         context['status'] = 'ready'
@@ -715,6 +852,8 @@ async def formal_first_read(request, user, session, assignment, form, db, dialog
     except Exception as error:
         context['status'] = 'failed'
         context['error_type'] = type(error).__name__
+    finally:
+        context.pop('_load_asset', None)
     await run_in_threadpool(lock_assignment, assignment.id, db)
     reading = db.get(RevisionReading, context['call_id'])
     call = db.get(TeachingCall, context['call_id'])

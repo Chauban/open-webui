@@ -22,6 +22,9 @@ vi.mock('focus-trap', () => ({
 	createFocusTrap: () => ({ activate() {}, deactivate() {}, pause() {}, unpause() {} })
 }));
 vi.mock('$app/navigation', () => ({ goto: gotoMock }));
+vi.mock('$lib/components/education/WritingEditor.svelte', () =>
+	import('$lib/components/education/test-fixtures/WritingEditor.svelte')
+);
 vi.mock('$lib/apis/education/teaching', async (original) => ({
 	...(await original<typeof import('$lib/apis/education/teaching')>()),
 	teachingApi: api,
@@ -40,7 +43,8 @@ const payload = {
 	title: '论证段落练习',
 	description: '请检查论点与论据的衔接',
 	candidates: [ai],
-	sample: ''
+	sample: '',
+	image_reading_enabled: true
 };
 const baseTrial = {
 	id: 'trial-1',
@@ -50,6 +54,7 @@ const baseTrial = {
 	state: {
 		draft: '这是一篇足够长的学生初稿样稿。',
 		baseline: '这是一篇足够长的学生初稿样稿。',
+		image_reading_enabled: true,
 		dialogue: [{ role: 'assistant', content: '初读反馈：你的中心论点清晰。' }],
 		status: 'active',
 		running_event_id: null
@@ -62,6 +67,7 @@ const baseTrial = {
 			state: {
 				draft: '这是一篇足够长的学生初稿样稿。',
 				baseline: '这是一篇足够长的学生初稿样稿。',
+				image_reading_enabled: true,
 				dialogue: [{ role: 'assistant', content: '初读反馈：你的中心论点清晰。' }],
 				status: 'active',
 				running_event_id: null
@@ -206,9 +212,9 @@ test('修改样稿后允许空输入直接发送预设复看请求', async () =>
 	});
 	action.mockImplementation(async () => {});
 
-	render(Page, { context });
+	await render(Page, { context });
 	await screen.findByText('初读反馈：你的中心论点清晰。');
-	await fireEvent.input(screen.getByLabelText('试教样稿'), {
+	await fireEvent.input(screen.getByTestId('workspace-editor'), {
 		target: { value: '这是一篇修改后的学生样稿，补充了新的论据。' }
 	});
 	const reviewButton = await screen.findByRole('button', { name: '发送复看' });
@@ -393,6 +399,7 @@ test('单方案完成后切到多模型对比时沿用 A 的初读结果，仅�
 		state: {
 			draft: baseTrial.state.draft,
 			baseline: null,
+			image_reading_enabled: true,
 			dialogue: [],
 			status: 'draft',
 			running_event_id: null
@@ -492,6 +499,7 @@ test('点击「重新初读」时强制全量重新生成，不传递 reuse_tria
 		state: {
 			draft: baseTrial.state.draft,
 			baseline: null,
+			image_reading_enabled: true,
 			dialogue: [],
 			status: 'draft',
 			running_event_id: null

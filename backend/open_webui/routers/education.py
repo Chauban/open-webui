@@ -2744,6 +2744,8 @@ async def get_writing_material_asset(
     else:
         _ensure_workspace_session_owner(user, session)
         await ensure_writing_session_access(user, session, db=db)
+    if asset == 'derived.pdf':
+        raise HTTPException(404, 'Material asset not found')
     data = await run_in_threadpool(read_asset, row, asset)
     from urllib.parse import quote
     return Response(data, media_type='application/octet-stream' if asset == 'original' else 'image/jpeg',

@@ -21,6 +21,7 @@ export type TrialLane = {
 		idempotency_key: string;
 		action: string;
 		text: string;
+		content_json?: WorkbenchInput['sample_json'];
 	};
 };
 
@@ -105,9 +106,12 @@ export function normalizeSampleText(text: string): string {
 
 export function findReusableLanes(input: WorkbenchInput, lanes: TrialLane[]): TrialLane[] {
 	const normalized = normalizeSampleText(input.sample);
-	if (!normalized) return [];
+	const hasJsonImages = JSON.stringify(input.sample_json ?? null).includes('"writingImage"');
+	if (!normalized && !hasJsonImages) return [];
 	const used = new Set<string>();
 	const matched: TrialLane[] = [];
+	const inputJson = JSON.stringify(input.sample_json ?? null);
+	const inputImageEnabled = input.image_reading_enabled !== false;
 	for (const candidate of input.candidates) {
 		const normalizedCandidate = JSON.stringify(normalizeCandidate(candidate));
 		const donor = lanes.find((lane) => {
@@ -122,9 +126,19 @@ export function findReusableLanes(input: WorkbenchInput, lanes: TrialLane[]): Tr
 			if (JSON.stringify(normalizeCandidate(lane.trial.config.ai)) !== normalizedCandidate) {
 				return false;
 			}
+			if (Boolean(lane.trial.state.image_reading_enabled ?? false) !== inputImageEnabled) {
+				return false;
+			}
 			if (
 				lane.trial.state.baseline === null ||
 				normalizeSampleText(lane.trial.state.baseline) !== normalized
+			) {
+				return false;
+			}
+			if (
+				input.sample_json !== undefined &&
+				input.sample_json !== null &&
+				JSON.stringify(lane.trial.state.baseline_json ?? null) !== inputJson
 			) {
 				return false;
 			}
@@ -145,6 +159,7 @@ export function configMatches(a: WorkbenchInput, b: WorkbenchInput): boolean {
 		a.comparison_mode === b.comparison_mode &&
 		a.title === b.title &&
 		a.description === b.description &&
+		(a.image_reading_enabled !== false) === (b.image_reading_enabled !== false) &&
 		a.candidates.length === b.candidates.length &&
 		a.candidates.every(
 			(item, index) =>

@@ -11,7 +11,14 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
 from open_webui.models.education import get_db_context
+from open_webui.models.teaching_comparisons import TeachingTrialMaterial
 from open_webui.models.teaching_trials import TeachingPreparation, TeachingTrialEvent, TeachingTrialSession
+from open_webui.services.education.materials import (
+    assemble_model_materials,
+    detect_unmodified_pdf_source,
+    make_bundle_loader,
+    material_view,
+)
 from open_webui.services.education.reading_conversation import reading_reply
 from open_webui.services.education.teaching_preparations import (
     authorize_preparation,
@@ -31,6 +38,14 @@ from open_webui.services.education.teaching_runtime import (
     validate_binding,
 )
 from open_webui.services.education.writing_context import normalize_draft_paragraphs
+from open_webui.services.education.writing_document import (
+    DocumentValidationError,
+    document_refs,
+    document_text,
+    text_document,
+    validate_document,
+    walk_document,
+)
 
 
 def serialize_trial(row, db):
@@ -89,7 +104,11 @@ async def create_trial(request, user, form, db):
         raise HTTPException(400, 'Title and assignment requirements are required for a trial')
     state = {
         'baseline': None,
+        'baseline_json': None,
         'draft': '',
+        'draft_json': None,
+        'material_ids': [],
+        'image_reading_enabled': bool(preparation.payload['assignment'].get('image_reading_enabled', True)),
         'dialogue': [],
         'previous_text': '',
         'status': 'draft',
@@ -98,6 +117,9 @@ async def create_trial(request, user, form, db):
     if form.reuse_sample_from_trial_id:
         source = owned(TeachingTrialSession, form.reuse_sample_from_trial_id, user, db)
         state['draft'] = source.state['draft']
+        state['draft_json'] = copy.deepcopy(source.state.get('draft_json'))
+        state['material_ids'] = list(source.state.get('material_ids') or [])
+        state['image_reading_enabled'] = bool(source.state.get('image_reading_enabled', state['image_reading_enabled']))
     if form.source_trial_id:
         source = owned(TeachingTrialSession, form.source_trial_id, user, db)
         event = db.query(TeachingTrialEvent).filter_by(trial_id=source.id, sequence=form.source_sequence).first()
@@ -145,6 +167,54 @@ def finish_trial(trial_id, event_id, context, reply, feedback=None):
         db.commit()
 
 
+def _validate_trial_document(content_json: dict, user_id: str, db) -> tuple[dict, list[str]]:
+    try:
+        doc = validate_document(content_json)
+    except DocumentValidationError as error:
+        raise HTTPException(400, str(error)) from error
+    refs = document_refs(doc)
+    ref_ids = list(dict.fromkeys(node['attrs']['materialId'] for node in refs))
+    if len(ref_ids) > 20:
+        raise HTTPException(400, 'Too many attached documents')
+    if ref_ids:
+        rows = db.query(TeachingTrialMaterial).filter(TeachingTrialMaterial.id.in_(ref_ids)).all()
+        by_id = {row.id: row for row in rows}
+        for node in refs:
+            attrs = node['attrs']
+            row = by_id.get(attrs['materialId'])
+            if row is None or row.owner_id != user_id:
+                raise HTTPException(404, 'Trial material not found')
+            block = next((b for b in row.data['blocks'] if b['id'] == attrs['blockId']), None)
+            if block is None or (node['type'] == 'writingImage' and not block['image']):
+                raise HTTPException(400, 'Invalid material reference')
+            if node['type'] == 'writingNote' and (
+                block['kind'] not in {'footnote', 'endnote', 'annotation'} or attrs['kind'] != block['kind']
+            ):
+                raise HTTPException(400, 'Invalid note reference')
+            if node['type'] == 'writingPlaceholder' and block['kind'] not in {'unsupported', 'chart'}:
+                raise HTTPException(400, 'Invalid document placeholder')
+    return doc, ref_ids
+
+
+def _trial_materials_and_loader(
+    material_ids: list[str], source_text: str, source_json: dict | None, enabled: bool, user_id: str, db
+) -> tuple[list[dict], dict | None, bool, dict[str, str]]:
+    ref_ids = [node['attrs']['materialId'] for node in document_refs(source_json)] if source_json else []
+    ids = list(dict.fromkeys([*material_ids, *ref_ids]))
+    if not ids:
+        return [], None, False, {}
+    rows = (
+        db.query(TeachingTrialMaterial)
+        .filter(TeachingTrialMaterial.id.in_(ids), TeachingTrialMaterial.owner_id == user_id)
+        .all()
+    )
+    snapshots = [material_view(row) for row in rows]
+    bundle_paths = {row.id: row.bundle_path for row in rows}
+    mats = assemble_model_materials(source_json, {m['id']: m for m in snapshots}, enabled)
+    single_pdf, is_unmodified_source = detect_unmodified_pdf_source(source_text, source_json, snapshots)
+    return mats, single_pdf, is_unmodified_source, bundle_paths
+
+
 async def trial_action(request, user, trial_id, form, db):  # noqa: C901 -- explicit serialized trial state machine
     trial = await run_in_threadpool(owned, TeachingTrialSession, trial_id, user, db, lock=True)
     preparation = owned(TeachingPreparation, trial.preparation_id, user, db)
@@ -172,10 +242,30 @@ async def trial_action(request, user, trial_id, form, db):  # noqa: C901 -- expl
     if form.action == 'confirm':
         if state['baseline'] is not None:
             raise HTTPException(409, 'First draft has already been confirmed')
-        paragraphs = normalize_draft_paragraphs(form.text)
-        if sum(len(''.join(p.split())) for p in paragraphs) < max(1, state.get('draft_min_chars', 0)):
+        if form.content_json is not None:
+            doc, ref_ids = _validate_trial_document(form.content_json, user.id, db)
+            paragraphs = normalize_draft_paragraphs(document_text(doc))
+            state['material_ids'] = list(dict.fromkeys([*(state.get('material_ids') or []), *ref_ids]))
+        else:
+            paragraphs = normalize_draft_paragraphs(form.text)
+            existing_doc = state.get('draft_json')
+            if existing_doc is not None and normalize_draft_paragraphs(document_text(existing_doc)) == paragraphs:
+                doc = copy.deepcopy(existing_doc)
+            else:
+                doc = text_document('\n'.join(paragraphs))
+        has_images = any(node.get('type') == 'writingImage' for node in walk_document(doc))
+        char_count = sum(len(''.join(p.split())) for p in paragraphs)
+        min_chars = state.get('draft_min_chars', 0)
+        if char_count < min_chars or (char_count < 1 and not has_images):
             raise HTTPException(400, 'First draft is too short')
-        state.update(baseline='\n'.join(paragraphs), draft='\n'.join(paragraphs), status='active')
+        joined = '\n'.join(paragraphs)
+        state.update(
+            baseline=joined,
+            baseline_json=copy.deepcopy(doc),
+            draft=joined,
+            draft_json=doc,
+            status='active',
+        )
         stage = 'first_read'
     elif form.action == 'first_read':
         if state['baseline'] is None:
@@ -184,7 +274,14 @@ async def trial_action(request, user, trial_id, form, db):  # noqa: C901 -- expl
     elif form.action == 'save':
         if state['baseline'] is None:
             raise HTTPException(409, 'Confirm the first draft before editing')
-        state['draft'] = form.text
+        if form.content_json is not None:
+            doc, ref_ids = _validate_trial_document(form.content_json, user.id, db)
+            state['draft'] = document_text(doc)
+            state['draft_json'] = doc
+            state['material_ids'] = list(dict.fromkeys([*(state.get('material_ids') or []), *ref_ids]))
+        else:
+            state['draft'] = form.text
+            state['draft_json'] = text_document(form.text)
     elif form.action == 'coaching_chat':
         if state['baseline'] is None or not form.text.strip():
             raise HTTPException(400, 'Confirm the first draft and enter a message')
@@ -197,19 +294,32 @@ async def trial_action(request, user, trial_id, form, db):  # noqa: C901 -- expl
         state['running_event_id'] = None
     event_id = str(uuid.uuid4())
     context = None
+    bundle_paths: dict[str, str] = {}
     if stage:
         await validate_binding(request, user, trial.config)
         state['running_event_id'] = event_id
+        image_enabled = bool(state.get('image_reading_enabled', True))
+        source_text = state['baseline'] if stage == 'first_read' else state['draft']
+        source_json = state.get('baseline_json') if stage == 'first_read' else state.get('draft_json')
+        mats, single_pdf, is_unmodified_source, bundle_paths = _trial_materials_and_loader(
+            list(state.get('material_ids') or []), source_text, source_json, image_enabled, user.id, db
+        )
         context = {
             'call_id': event_id,
             'config': copy.deepcopy(trial.config),
             'purpose': stage,
-            'image_reading_enabled': False,  # Trials currently accept text samples only.
-            'source_text': state['baseline'] if stage == 'first_read' else state['draft'],
+            'image_reading_enabled': image_enabled,
+            'materials': mats,
+            'single_pdf': single_pdf,
+            'is_unmodified_source': is_unmodified_source,
+            'source_text': source_text,
+            'source_json': source_json,
             'previous_text': state['previous_text'] or state['baseline'],
             'dialogue': [{'role': m['role'], 'content': m['content']} for m in state['dialogue']],
             'fingerprint': trial.fingerprint,
-            'sample_fingerprint': fingerprint([state['draft'], state['previous_text'], state['dialogue'], stage]),
+            'sample_fingerprint': fingerprint(
+                [state['draft'], state.get('draft_json'), mats, image_enabled, state['previous_text'], state['dialogue'], stage]
+            ),
             'status': 'running',
             'called_at': int(time.time()),
             'attempts': [],
@@ -233,15 +343,20 @@ async def trial_action(request, user, trial_id, form, db):  # noqa: C901 -- expl
     db.commit()
     if not stage:
         return serialize_trial(trial, db)
+    load_asset = make_bundle_loader(bundle_paths) if context['image_reading_enabled'] and bundle_paths else None
     wants_stream = 'text/event-stream' in (request.headers.get('accept') or '').lower()
     if stage == 'first_read' and not wants_stream:
         reply, feedback = '', None
         try:
+            if load_asset is not None:
+                context['_load_asset'] = load_asset
             feedback = await execute_first_read(request, user, config, context, [])
             reply = reading_reply(feedback)
             context['status'] = 'ready'
         except Exception as error:
             context.update(status='failed', error_type=type(error).__name__)
+        finally:
+            context.pop('_load_asset', None)
         await run_in_threadpool(finish_trial, trial_id, event_id, context, reply, feedback)
         db.expire_all()
         return serialize_trial(db.get(TeachingTrialSession, trial_id), db)
@@ -252,11 +367,37 @@ async def trial_action(request, user, trial_id, form, db):  # noqa: C901 -- expl
         finish_reason = None
         pending = ''
         try:
+            delivery_mode_out: list[str] = []
             if stage == 'first_read':
                 context['output_contract'] = 'markdown-v1'
-                messages = first_read_messages(config, context['source_text'], stage, [])
+                messages = first_read_messages(
+                    config,
+                    context['source_text'],
+                    stage,
+                    [],
+                    context.get('materials'),
+                    source_json=context.get('source_json'),
+                    load_asset=load_asset,
+                    is_unmodified_source=bool(context.get('is_unmodified_source', False)),
+                    single_pdf=context.get('single_pdf'),
+                    image_reading_enabled=bool(context.get('image_reading_enabled')),
+                    delivery_mode_out=delivery_mode_out,
+                )
             else:
-                messages = build_messages(config, stage, context['source_text'], state['dialogue'])
+                messages = build_messages(
+                    config,
+                    stage,
+                    context['source_text'],
+                    state['dialogue'],
+                    context.get('materials'),
+                    bool(context.get('image_reading_enabled')),
+                    source_json=context.get('source_json'),
+                    load_asset=load_asset,
+                    is_unmodified_source=bool(context.get('is_unmodified_source', False)),
+                    single_pdf=context.get('single_pdf'),
+                    delivery_mode_out=delivery_mode_out,
+                )
+            context['delivery_mode'] = delivery_mode_out[0] if delivery_mode_out else 'text_only'
             response = await execute(request, user, config, context, messages, stream=True)
             if isinstance(response, StreamingResponse):
                 try:

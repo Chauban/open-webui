@@ -5,6 +5,7 @@ import { closeHistory } from '@tiptap/pm/history';
 import { readable } from 'svelte/store';
 import { afterEach, expect, test, vi } from 'vitest';
 import WritingEditor from './WritingEditor.svelte';
+import { writingClipboardKey } from './writing-document-extensions';
 import { textDocument } from '$lib/utils/writing-document';
 
 afterEach(cleanup);
@@ -171,4 +172,12 @@ test('只有无法导入的外部图片时不删除选中的原文', async () =>
 	await paste(surface, browserHTML('<img src="https://example.org/photo.png">'), '');
 	expect(editor.getText()).toBe('原文必须保留');
 	expect(onChange.mock.calls.some(([change]) => change.docChanged)).toBe(false);
+});
+
+test('剪贴板扩展使用显式插件键，避免与匿名插件键冲突', async () => {
+	const { editor } = await start('第一行');
+	expect(writingClipboardKey.get(editor.state)?.spec.key).toBe(writingClipboardKey);
+	expect(
+		editor.state.plugins.filter((plugin) => plugin.spec.key === writingClipboardKey)
+	).toHaveLength(1);
 });

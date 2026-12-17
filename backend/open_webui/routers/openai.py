@@ -1547,23 +1547,26 @@ async def generate_chat_completion_endpoint(
 async def generate_chat_completion(request: Request, form_data: dict, user):
     from open_webui.utils.model_health import ModelCallRecorder, current_call, error_reason
 
+    metadata = form_data.get('metadata') or {}
+    is_probe = bool(metadata.get('capability_probe'))
     external = current_call.get()
-    diagnostics = external or ModelCallRecorder(form_data.get('model'), user.id)
+    diagnostics = None if is_probe else (external or ModelCallRecorder(form_data.get('model'), user.id))
     try:
         response = await _generate_with_fallback(request, form_data, user, diagnostics)
     except BaseException as error:
         reason = error_reason(error, getattr(error, 'status_code', None))
-        if diagnostics.attempts and not isinstance(error, asyncio.CancelledError):
-            latest = diagnostics.attempts[-1]
-            if getattr(error, 'status_code', None) == 504 and latest.data['reason'] == 'cancelled':
-                latest.data.update(reason='timeout', outcome='failed')
-            reason = latest.data['reason'] or reason
-        if external is None:
-            await diagnostics.finish(reason)
-        elif diagnostics.attempts:
-            diagnostics.attempts[-1].finish(reason)
+        if diagnostics is not None:
+            if diagnostics.attempts and not isinstance(error, asyncio.CancelledError):
+                latest = diagnostics.attempts[-1]
+                if getattr(error, 'status_code', None) == 504 and latest.data['reason'] == 'cancelled':
+                    latest.data.update(reason='timeout', outcome='failed')
+                reason = latest.data['reason'] or reason
+            if external is None:
+                await diagnostics.finish(reason)
+            elif diagnostics.attempts:
+                diagnostics.attempts[-1].finish(reason)
         raise
-    return await diagnostics.observe(response, finalize=external is None)
+    return await diagnostics.observe(response, finalize=external is None) if diagnostics is not None else response
 
 
 class _PrimaryRouteMissing(Exception):
@@ -1574,9 +1577,13 @@ async def _generate_with_fallback(request, form_data, user, diagnostics):
     from open_webui.services.education.teaching_runtime import authorized_binding
     from open_webui.utils.model_fallback import notify_retry, resolve_fallback
 
+    metadata = form_data.get('metadata') or {}
     source_info = await Models.get_model_by_id(form_data.get('model'))
     teaching = authorized_binding(request, form_data.get('model'))
-    fallback = teaching['binding'].get('fallback') if teaching else await resolve_fallback(request, user, source_info)
+    if metadata.get('disable_fallback'):
+        fallback = None
+    else:
+        fallback = teaching['binding'].get('fallback') if teaching else await resolve_fallback(request, user, source_info)
     if not fallback:
         return await _generate_chat_completion(request, copy.deepcopy(form_data), user, diagnostics=diagnostics)
 
@@ -1693,6 +1700,14 @@ async def _generate_chat_completion(
             if isinstance(part, dict)
         ):
             raise HTTPException(400, '备用模型未启用图片识别能力。')
+        if fallback_plan['capabilities'].get('pdf_input') is not True and any(
+            part.get('type') in ('file', 'input_file')
+            for message in payload.get('messages', [])
+            if isinstance(message.get('content'), list)
+            for part in message['content']
+            if isinstance(part, dict)
+        ):
+            raise HTTPException(400, '备用模型未启用原生 PDF 直读能力。')
     model = models.get(model_id)
 
     if model:
@@ -1829,7 +1844,9 @@ async def _generate_chat_completion(
             health_attempt = diagnostics.begin(model_id, url, idx, use_fallback) if diagnostics else None
             attempt = record_provider_request(request, teaching_payload) if teaching_payload is not None else None
             if attempt is None and getattr(request.state, 'reading_context', None) is not None:
-                attempt = {'request': provider_payload, 'started_at': int(time.time())}
+                from open_webui.services.education.materials import sanitize_provider_payload_for_audit
+
+                attempt = {'request': sanitize_provider_payload_for_audit(provider_payload), 'started_at': int(time.time())}
                 request.state.reading_context.setdefault('provider_attempts', []).append(attempt)
             started = time.monotonic()
             if attempt is not None:

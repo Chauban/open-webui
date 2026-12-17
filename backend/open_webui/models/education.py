@@ -124,7 +124,7 @@ class Assignment(Base):
     hidden = Column(Boolean, nullable=False, default=False, server_default=text('false'))
     draft_min_chars = Column(Integer, nullable=False, default=0, server_default=text("0"))
     photo_transcription_enabled = Column(Boolean, nullable=False, default=False, server_default=text('false'))
-    image_reading_enabled = Column(Boolean, nullable=False, default=False, server_default=text('false'))
+    image_reading_enabled = Column(Boolean, nullable=False, default=True, server_default=text('true'))
     classroom_id = Column(Text, nullable=True)
     due_at = Column(BigInteger, nullable=True)
     score_max = Column(Integer, nullable=False)
@@ -1150,7 +1150,7 @@ class AssignmentModel(BaseModel):
     hidden: bool = False
     draft_min_chars: int = 0
     photo_transcription_enabled: bool = False
-    image_reading_enabled: bool = False
+    image_reading_enabled: bool = True
     title: str
     description: Optional[str] = None
     teacher_id: str
@@ -1550,7 +1550,7 @@ class AssignmentCreateForm(BaseModel):
     model_config = ConfigDict(extra='forbid')
     draft_min_chars: int = Field(default=0, ge=0, le=200000, strict=True)
     photo_transcription_enabled: bool = Field(default=False, strict=True)
-    image_reading_enabled: bool = Field(default=False, strict=True)
+    image_reading_enabled: bool = Field(default=True, strict=True)
     title: str
     description: Optional[str] = None
     classroom_ids: list[str] = Field(default_factory=list)

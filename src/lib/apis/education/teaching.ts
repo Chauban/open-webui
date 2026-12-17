@@ -1,5 +1,7 @@
 import { WEBUI_API_BASE_URL } from '$lib/constants';
 import type { ThinkingSetting, ReflectionQuestion } from './index';
+import type { WritingNode } from '$lib/utils/writing-document';
+import type { WritingMaterial } from '$lib/types/writing-materials';
 import type { AssignmentDraft } from '$lib/utils/assignment-form';
 import { toLocalDateTimeInput } from '$lib/utils/education';
 
@@ -29,7 +31,11 @@ export type Trial = {
 	config: { ai: AiCandidate; title: string; description: string };
 	state: {
 		baseline: string | null;
+		baseline_json?: WritingNode | null;
 		draft: string;
+		draft_json?: WritingNode | null;
+		material_ids?: string[];
+		image_reading_enabled?: boolean;
 		status: string;
 		running_event_id: string | null;
 		dialogue: { role: string; content: string }[];
@@ -48,7 +54,7 @@ export type Trial = {
 export type TrialModelOption = {
 	id: string;
 	name: string;
-	capabilities: { reasoning?: boolean; vision?: boolean; [key: string]: unknown };
+	capabilities: { reasoning?: boolean; vision?: boolean; pdf_input?: boolean; [key: string]: unknown };
 	thinking_support: { can_turn_off?: boolean; graded?: boolean; [key: string]: unknown };
 };
 
@@ -58,6 +64,9 @@ export type WorkbenchInput = {
 	description: string;
 	candidates: AiCandidate[];
 	sample: string;
+	sample_json?: WritingNode | null;
+	sample_material_ids?: string[];
+	image_reading_enabled?: boolean;
 };
 
 export type TeachingWorkbench = {
@@ -90,6 +99,17 @@ export type TrialSampleExtraction = {
 	chars: number;
 };
 
+export type TrialSampleImportResult = {
+	filename: string;
+	text: string;
+	chars: number;
+	content_json: WritingNode;
+	material: WritingMaterial;
+	image_count: number;
+	has_native_pdf: boolean;
+	has_charts: boolean;
+};
+
 export async function teachingApi<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
 	const response = await fetch(`${WEBUI_API_BASE_URL}${path}`, {
 		method,
@@ -110,6 +130,35 @@ export async function extractTrialSample(file: File): Promise<TrialSampleExtract
 	});
 	if (!response.ok) throw { ...(await response.json()), status: response.status };
 	return response.json();
+}
+
+export async function importTrialSample(
+	workbenchId: string,
+	file: File
+): Promise<TrialSampleImportResult> {
+	const formData = new FormData();
+	formData.append('file', file);
+	const response = await fetch(
+		`${WEBUI_API_BASE_URL}/teacher/teaching-workbenches/${workbenchId}/import-sample`,
+		{
+			method: 'POST',
+			headers: { Authorization: `Bearer ${localStorage.token}` },
+			body: formData
+		}
+	);
+	if (!response.ok) throw { ...(await response.json()), status: response.status };
+	return response.json();
+}
+
+export async function getTrialMaterialAsset(materialId: string, asset: string): Promise<Blob> {
+	const response = await fetch(
+		`${WEBUI_API_BASE_URL}/teacher/teaching-trial-materials/${materialId}/assets/${encodeURIComponent(asset)}`,
+		{
+			headers: { Authorization: `Bearer ${localStorage.token}` }
+		}
+	);
+	if (!response.ok) throw { status: response.status };
+	return response.blob();
 }
 
 export async function trialAction(

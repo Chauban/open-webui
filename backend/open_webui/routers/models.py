@@ -589,6 +589,33 @@ class ModelIdForm(BaseModel):
     id: str
 
 
+class ModelPdfProbeForm(BaseModel):
+    id: str
+    base_model_id: str | None = None
+    name: str | None = None
+    save: bool = False
+
+
+@router.post('/model/probe-pdf-input')
+async def probe_model_pdf_input_endpoint(
+    request: Request,
+    form_data: ModelPdfProbeForm,
+    user=Depends(get_admin_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    from open_webui.utils.model_pdf_probe import probe_model_pdf_input
+
+    return await probe_model_pdf_input(
+        request,
+        user,
+        form_data.id,
+        base_model_id=form_data.base_model_id,
+        name=form_data.name,
+        save=form_data.save,
+        db=db,
+    )
+
+
 # Note: We're not using the typical url path param here, but instead using a query parameter to allow '/' in the id
 @router.get('/model', response_model=ModelAccessResponse | None)
 async def get_model_by_id(id: str, user=Depends(get_verified_user), db: AsyncSession = Depends(get_async_session)):

@@ -5,7 +5,7 @@
 	import type { ImageParsingModelView } from '$lib/apis/education';
 	import { RW_SUBCARD } from './authoring-styles';
 
-	export let enabled = false;
+	export let enabled = true;
 	export let photoEnabled = false;
 	export let platformModel: ImageParsingModelView | null = null;
 	export let photoTranscriptionModel: ImageParsingModelView | null = null;
@@ -68,21 +68,16 @@
 				</label>
 				<p class="text-xs leading-relaxed text-[#647084] dark:text-gray-400">
 					{$i18n.t(
-						'允许学生按需读取参考图片中的文字和图表信息，供 AI 辅导参考；不会自动加入正文。默认关闭，原图始终可上传、查看和提交。'
+						'支持多模态的辅导模型将直接阅读稿件中的图片与 PDF 页面（默认开启）；非视觉模型可通过备用识图模型辅助转录。关闭后 AI 仅读取纯文字，原图仍可上传、查看和提交。'
 					)}
 				</p>
 			</div>
 			<div class="space-y-1 border-t border-[#ECEFF3] pt-2 dark:border-gray-800">
 				<p class="break-words text-[11px] text-[#647084] dark:text-gray-300">
-					{$i18n.t('参考图片识读模型：{{model}}', {
+					{$i18n.t('备用识图模型（仅非视觉模型时使用）：{{model}}', {
 						model: platformModel?.name ?? $i18n.t('Not configured')
 					})}
 				</p>
-				{#if enabled && !platformModel?.available}
-					<p role="status" class="text-[11px] text-amber-700 dark:text-amber-300">
-						{$i18n.t('参考图片识读模型尚未配置或不可用，请联系管理员。')}
-					</p>
-				{/if}
 			</div>
 		</div>
 	</div>

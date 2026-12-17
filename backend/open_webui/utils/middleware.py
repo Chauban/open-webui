@@ -2466,10 +2466,35 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
     teaching_config = getattr(request.state, 'teaching_binding', None)
     if teaching_config:
+        from starlette.concurrency import run_in_threadpool
+        from open_webui.services.education.materials import (
+            context_material_ids,
+            load_writing_bundle_paths,
+            make_bundle_loader,
+        )
         from open_webui.services.education.teaching_runtime import build_messages
+
         context = request.state.teaching_evidence
-        form_data['messages'] = build_messages(teaching_config, context['purpose'], context['source_text'],
-            context['dialogue'], context.get('materials'), context['image_reading_enabled'])
+        load_asset = None
+        material_ids = context_material_ids(context)
+        if context.get('image_reading_enabled') and material_ids:
+            bundle_paths = await run_in_threadpool(load_writing_bundle_paths, material_ids)
+            load_asset = make_bundle_loader(bundle_paths)
+        delivery_mode_out = []
+        form_data['messages'] = build_messages(
+            teaching_config,
+            context['purpose'],
+            context['source_text'],
+            context['dialogue'],
+            context.get('materials'),
+            context['image_reading_enabled'],
+            source_json=context.get('source_json'),
+            load_asset=load_asset,
+            is_unmodified_source=bool(context.get('is_unmodified_source', False)),
+            single_pdf=context.get('single_pdf'),
+            delivery_mode_out=delivery_mode_out,
+        )
+        context['delivery_mode'] = delivery_mode_out[0] if delivery_mode_out else 'text_only'
         # Both adapters intentionally expose only student text and conversation.
         # No personal memory, model additions, files, tools or actor-dependent filters.
         form_data = {k: v for k, v in form_data.items() if k in {
@@ -2645,7 +2670,14 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         # 修订作业只在本轮用户消息附一次当前稿，不再重复注入 system。
         if writing_session and not is_revision_writing:
             from starlette.concurrency import run_in_threadpool
-            from open_webui.services.education.materials import capture_writing_context
+            from open_webui.services.education.materials import (
+                capture_writing_context,
+                context_material_ids,
+                load_writing_bundle_paths,
+                make_bundle_loader,
+            )
+            from open_webui.services.education.revision_reading import attach_multimodal_materials_to_last_user
+
             context_versions = await run_in_threadpool(capture_writing_context, writing_session)
             metadata['education_context'] = context_versions
             if chat_id and metadata.get('message_id'):
@@ -2666,11 +2698,52 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                 form_data.get('messages', []),
                 append=True,
             )
+            from_scratch_ids = context_material_ids(context_versions)
+            if context_versions.get('image_reading_enabled') and from_scratch_ids:
+                model_caps = ((model.get('info') or {}).get('meta') or {}).get('capabilities') or {}
+                bundle_paths = await run_in_threadpool(load_writing_bundle_paths, from_scratch_ids)
+                form_data['messages'], delivery_mode = attach_multimodal_materials_to_last_user(
+                    form_data['messages'],
+                    context_versions['source_text'],
+                    context_versions['materials'],
+                    source_json=context_versions.get('source_json'),
+                    capabilities=model_caps,
+                    image_reading_enabled=True,
+                    load_asset=make_bundle_loader(bundle_paths),
+                    is_unmodified_source=bool(context_versions.get('is_unmodified_source', False)),
+                    single_pdf=context_versions.get('single_pdf'),
+                )
+                context_versions['delivery_mode'] = delivery_mode
 
         if is_revision_writing and metadata.get('education_context') is not None:
-            form_data['messages'] = attach_current_revision_draft(
-                form_data['messages'], metadata['education_context']['source_text'], metadata['education_context'].get('materials')
+            from starlette.concurrency import run_in_threadpool
+            from open_webui.services.education.materials import (
+                context_material_ids,
+                load_writing_bundle_paths,
+                make_bundle_loader,
             )
+
+            edu_ctx = metadata['education_context']
+            model_caps = ((model.get('info') or {}).get('meta') or {}).get('capabilities') or {}
+            load_asset = None
+            rev_ids = context_material_ids(edu_ctx)
+            if edu_ctx.get('image_reading_enabled') and rev_ids:
+                bundle_paths = await run_in_threadpool(load_writing_bundle_paths, rev_ids)
+                load_asset = make_bundle_loader(bundle_paths)
+            delivery_mode_out = []
+            form_data['messages'] = attach_current_revision_draft(
+                form_data['messages'],
+                edu_ctx['source_text'],
+                edu_ctx.get('materials'),
+                source_json=edu_ctx.get('source_json'),
+                capabilities=model_caps,
+                image_reading_enabled=bool(edu_ctx.get('image_reading_enabled')),
+                load_asset=load_asset,
+                is_unmodified_source=bool(edu_ctx.get('is_unmodified_source', False)),
+                single_pdf=edu_ctx.get('single_pdf'),
+                delivery_mode_out=delivery_mode_out,
+            )
+            edu_ctx['delivery_mode'] = delivery_mode_out[0] if delivery_mode_out else 'text_only'
 
         if writing_session:
             from open_webui.services.education.materials import apply_image_reading_policy, is_image_attachment

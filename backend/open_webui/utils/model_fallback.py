@@ -56,7 +56,7 @@ async def provider_route(request, user, model_id):
     route = {
         'model_id': model_id,
         'capabilities': {
-            k: v for k, v in ((info.meta.capabilities if info else None) or {}).items() if k in ('reasoning', 'vision')
+            k: v for k, v in ((info.meta.capabilities if info else None) or {}).items() if k in ('reasoning', 'vision', 'pdf_input')
         },
         'connection_hash': connection_fingerprint(url, config),
     }

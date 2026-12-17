@@ -238,6 +238,21 @@
 							{$i18n.t('允许按需搜索资料')}
 						</label>
 					{/if}
+					<label
+						class="flex cursor-pointer items-center gap-2 pb-2 text-xs font-medium text-[#253448] dark:text-gray-200"
+					>
+						<input
+							type="checkbox"
+							class="h-4 w-4 rounded accent-[#20406A]"
+							checked={input.image_reading_enabled !== false}
+							disabled={busy}
+							on:change={(e) => {
+								input.image_reading_enabled = e.currentTarget.checked;
+								notify();
+							}}
+						/>
+						{$i18n.t('允许 AI 读取样稿图片 / PDF')}
+					</label>
 				</div>
 
 				<div class="grid gap-4 lg:grid-cols-2">
@@ -357,6 +372,21 @@
 									{$i18n.t('允许按需搜索资料')}
 								</label>
 							{/if}
+							<label
+								class="flex cursor-pointer items-center gap-2 border-t border-[#ECEFF3] pt-3 text-xs font-medium text-[#253448] dark:border-gray-800 dark:text-gray-200"
+							>
+								<input
+									type="checkbox"
+									class="h-4 w-4 rounded accent-[#20406A]"
+									checked={input.image_reading_enabled !== false}
+									disabled={busy}
+									on:change={(e) => {
+										input.image_reading_enabled = e.currentTarget.checked;
+										notify();
+									}}
+								/>
+								{$i18n.t('允许 AI 读取样稿图片 / PDF')}
+							</label>
 						{:else}
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<span class="text-sm font-semibold text-[#253448] dark:text-gray-100">
@@ -434,6 +464,21 @@
 									</div>
 								{/each}
 							</div>
+							<label
+								class="flex cursor-pointer items-center gap-2 border-t border-[#ECEFF3] pt-3 text-xs font-medium text-[#253448] dark:border-gray-800 dark:text-gray-200"
+							>
+								<input
+									type="checkbox"
+									class="h-4 w-4 rounded accent-[#20406A]"
+									checked={input.image_reading_enabled !== false}
+									disabled={busy}
+									on:change={(e) => {
+										input.image_reading_enabled = e.currentTarget.checked;
+										notify();
+									}}
+								/>
+								{$i18n.t('允许 AI 读取样稿图片 / PDF')}
+							</label>
 						{/if}
 					</div>
 				</div>

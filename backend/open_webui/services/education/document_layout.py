@@ -16,6 +16,7 @@ R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 
 
 def image_node(block):
+    default_label = 'Word 图表（已提取数据供 AI 阅读）' if block.kind == 'chart' else (block.detail or '请查看上传原件')
     return {
         'type': 'writingImage' if block.image else 'writingPlaceholder',
         'attrs': {
@@ -27,7 +28,7 @@ def image_node(block):
             'transcriptionEdited': False,
         }
         if block.image
-        else {'materialId': 'pending', 'blockId': block.id, 'label': block.detail or '请查看上传原件'},
+        else {'materialId': 'pending', 'blockId': block.id, 'label': default_label},
     }
 
 
@@ -145,7 +146,10 @@ def word_layout(data, parsed):  # noqa: C901
                             },
                         }
                     ]
-            if tag in {'chart', 'OLEObject', 'altChunk', 'oMath', 'oMathPara', 'relIds'}:
+            if tag == 'chart':
+                block = consume(location, ('chart', 'unsupported'))
+                return [image_node(block)] if block else []
+            if tag in {'OLEObject', 'altChunk', 'oMath', 'oMathPara', 'relIds'}:
                 block = consume(location, ('unsupported',))
                 return [image_node(block)] if block else []
             if tag == 'txbxContent':

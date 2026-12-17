@@ -13,6 +13,12 @@
 			label: $i18n.t('Vision'),
 			description: $i18n.t('Model accepts image inputs')
 		},
+		pdf_input: {
+			label: $i18n.t('Native PDF Input'),
+			description: $i18n.t(
+				'Model and endpoint natively accept PDF file inputs (type: file / input_file). Check only when the provider supports it.'
+			)
+		},
 		file_upload: {
 			label: $i18n.t('File Upload'),
 			description: $i18n.t('Model accepts file inputs')
@@ -72,8 +78,18 @@
 	};
 
 	type Capability = keyof typeof capabilityLabels;
+	type PdfProbeResult = {
+		status: string;
+		supported: boolean;
+		detail?: string;
+		checked_at?: number;
+	};
 
 	export let capabilities: Partial<Record<Capability, boolean>> = {};
+	export let canProbePdfInput = false;
+	export let pdfProbeBusy = false;
+	export let pdfProbeResult: PdfProbeResult | null = null;
+	export let onProbePdfInput: (() => void | Promise<void>) | null = null;
 
 	const setCapability = (capability: Capability, checked: boolean) => {
 		capabilities[capability] = checked;
@@ -117,4 +133,36 @@
 			</div>
 		{/each}
 	</div>
+
+	{#if canProbePdfInput && onProbePdfInput}
+		<div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+			<Tooltip
+				content={$i18n.t(
+					'发送一份 1 页极简 PDF 探针测试接口与模型是否原生支持 PDF 直读，并自动更新上方「Native PDF Input」勾选状态。'
+				)}
+			>
+				<button
+					type="button"
+					disabled={pdfProbeBusy}
+					class="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+					on:click={() => onProbePdfInput?.()}
+				>
+					{pdfProbeBusy ? $i18n.t('测试中…') : $i18n.t('测试原生 PDF 接收')}
+				</button>
+			</Tooltip>
+			{#if pdfProbeResult}
+				{#if pdfProbeResult.supported}
+					<span class="text-emerald-700 dark:text-emerald-400">
+						{$i18n.t('支持原生 PDF 接收')}
+					</span>
+				{:else}
+					<span class="text-amber-700 dark:text-amber-400">
+						{$i18n.t('不支持原生 PDF（将自动使用图文直读）')}{pdfProbeResult.detail
+							? ` · ${pdfProbeResult.detail}`
+							: ''}
+					</span>
+				{/if}
+			{/if}
+		</div>
+	{/if}
 </div>

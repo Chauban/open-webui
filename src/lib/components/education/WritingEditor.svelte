@@ -11,6 +11,9 @@
 	export let value: WritingNode = textDocument('');
 	export let sessionId = '';
 	export let imageReadingEnabled = false;
+	export let fetchAsset: ((materialId: string, asset: string) => Promise<Blob>) | undefined =
+		undefined;
+	export let hideRecognitionControls = false;
 	export let onChange = (_content: any) => {};
 	export let onExternalContent = (_metadata: Record<string, string>) => {};
 	export let onImportFiles:
@@ -23,6 +26,8 @@
 		t,
 		sessionId: () => sessionId,
 		imageReading: () => imageReadingEnabled,
+		fetchAsset,
+		hideRecognitionControls,
 		onTranscription: (metadata) =>
 			onExternalContent({ ...metadata, import_kind: 'image_transcription' })
 	});

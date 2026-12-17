@@ -430,3 +430,51 @@ export const deleteAllModels = async (token: string) => {
 
 	return res;
 };
+
+export type ModelPdfProbeRecord = {
+	status: 'supported' | 'ignored' | 'rejected' | string;
+	supported: boolean;
+	checked_at: number;
+	detail?: string;
+};
+
+export type ModelPdfProbeResponse = {
+	model_id: string;
+	supported: boolean;
+	status: 'supported' | 'ignored' | 'rejected' | string;
+	detail: string;
+	probe: ModelPdfProbeRecord;
+	saved: boolean;
+};
+
+export const probeModelPdfInput = async (
+	token: string,
+	payload: { id: string; base_model_id?: string | null; name?: string | null; save?: boolean }
+): Promise<ModelPdfProbeResponse> => {
+	let error = null;
+
+	const res = await fetch(`${WEBUI_API_BASE_URL}/models/model/probe-pdf-input`, {
+		method: 'POST',
+		headers: {
+			Accept: 'application/json',
+			'Content-Type': 'application/json',
+			authorization: `Bearer ${token}`
+		},
+		body: JSON.stringify(payload)
+	})
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			error = err?.detail ?? err;
+			console.error(err);
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};

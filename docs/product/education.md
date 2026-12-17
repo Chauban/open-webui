@@ -96,6 +96,18 @@ Right Write 基于 Open WebUI v0.11.2。前端使用 Svelte 5、SvelteKit 2、Ty
 - 模型参数与系统提示的覆盖由服务端执行（`utils/access_control/chat.py`）：`/api/chat/completions`、`/openai/chat/completions` 与 Anthropic 兼容的 `/api/v1/messages` 按 `chat.controls` 且 `chat.params` / `chat.system_prompt` 去掉请求里的参数（含顶层的 `temperature`、`thinking` 等，只留流水线字段和 `tool_approval_mode`）与 system / developer 消息。原样转发给服务商、无法逐项去除的接口（`/openai/responses`、默认关闭的 `/openai/{path}`）只对两样都能设的用户开放，其余 403；`/api/v1/messages` 遇原生 Anthropic 连接时，受限用户改走转换后的对话流水线。保存用户设置时同样去掉 `ui.params`、`ui.system`；文件夹系统提示按 `chat.system_prompt`。作业写作区的学生一律去掉，与权限无关；只有辅导对话的思考档位由服务端另行算出（见下）。频道、自动化、子代理、定时器经 `CHAT_COMPLETION_HANDLER` 发出的请求由平台拼成，不经此去除。组权限按最宽松合并，要收回学生须在默认权限里关掉、再给教师组打开。
 - 写作区文件夹（`assignment_writing` / `personal_writing`）只由教学路由建立和同步：文件夹接口拒绝建立这两种 mode、拒绝把普通文件夹改成这两种，已有写作区文件夹只接受 `meta.hidden_from_sidebar` 与 `data.model_ids` 的改动，其余 meta / data（关联的写作会话、老师的作业说明）一律 403。
 
+## 2026-12-16 试教与作业多模态直读（方案三）
+
+- 模型能力新增 `pdf_input`（原生 PDF 直读，默认关闭，在模型编辑页按实际端点勾选）与 `vision` 分离；`teaching_runtime.resolve_model_binding` 与 `model_fallback.provider_route` 同步捕获 `pdf_input`，`routers/openai.py` 在备用路由也校验 `pdf_input`。`EXECUTION_VERSION` 更新为 `argument-teaching-2026-12-16.multimodal-1`。
+- 新建作业、准备稿及试教工作台默认开启 `image_reading_enabled = True`（迁移 `c2e4a6b8d0f1`，不回填或改写既有作业与冻结提交）。
+- Word (`.docx`) 解析在纯 Python 中提取 OOXML 原生图表（`word/charts/chart*.xml` 的标题、类型、系列、类目与数值）为 `kind='chart'` 材料块；遇图表、公式或 OLE 对象时，若运行环境存在 LibreOffice（`soffice` / `libreoffice`），会额外在材料包内生成仅用于 AI 视觉直读的 `derived.pdf`，不改变下载原件（仍为 `.docx`）或 Word 导出格式，HTTP 资源下载接口拒绝直接下载 `derived.pdf`（返回 404）。
+- 正式作业（`teaching_runtime`、`revision_reading`、`middleware`、`challenge`）与试教工作台（`teaching_trials`、`teaching_comparisons`）共用统一三层多模态投递策略（`materials.resolve_multimodal_mode` / `build_multimodal_draft_parts`）：
+  1. **L1 (`native_pdf`)**：未改稿的单一 PDF（或带 `derived.pdf` 的 `.docx`）且模型勾选 `pdf_input` 时，以 `type: 'file'`（Responses API 转为 `input_file`）直传完整 PDF（限 20 MB）。
+  2. **L2 (`interleaved_vision`)**：`.docx`/图片、改稿后的多轮辅导对话，或模型开启 `vision` 但未开启 `pdf_input` 时，按文档顺序交错拼装文字段落与原图 `image_url`（单轮上限 16 张、16 MB），只在最新一轮 `user` 消息附带稿件图文，不在历史消息中重复叠加图片。
+  3. **L3 (`text_only`)**：关闭作业图片阅读或选用非视觉模型时退回纯文本与已有识图文字，`apply_image_reading_policy` 同步剔除历史 `image_url` 与 `file/input_file`。
+- `sanitize_provider_payload_for_audit` 在记录 `TeachingCall.context`、`TeachingTrialEvent.call`、`RevisionReading.context` 和 `provider_attempts` 前，将 base64 二进制内容替换为紧凑的 SHA-256 与字节长度审计标记，原始二进制留在不可变 `Storage` 材料包内。
+- 新增 `teaching_trial_material` 表（迁移 `c2e4a6b8d0f1`）与 `POST /teacher/teaching-workbenches/{work_id}/import-sample`、`GET /teacher/teaching-trial-materials/{material_id}/assets/{asset}` 接口；试教工作台右侧样稿区复用 `WritingEditor`，支持导入 Word/PDF/图片及带图样稿直接对比测试与改稿复看。
+
 ## AI Steps & Thinking
 
 - 统一思考参数 `thinking_level`（`off / low / medium / high`，不设为模型默认）在 `utils/thinking.py` 按连接翻译：连接设置的「思考格式」（`thinking_format`：`openai` 的 reasoning_effort、Responses 的 reasoning.effort、`anthropic` 的 budget_tokens、`deepseek`、`kimi`、`zhipu`、`doubao`、`qwen` 的 enable_thinking、`chat_template`、`openrouter`），没设时按主机名后缀识别。各家写法以 2026-10-18 的实测为准，见 [思考档位实测结果](../reference/thinking-params-test-results.md)：关不掉思考的模型（GLM-5.3 系列实测；GLM-4.7、4.5V、Kimi K2.7-Code 按参考文档）从不发 `disabled`：能分档的「关」退到最低档，不分档的各档都按模型默认、什么也不发；Kimi 用 `thinking.type=disabled` 关，K3 用 `reasoning_effort` 分档，K2.6 只有开 / 关（各档都发 `thinking.type=enabled`）。各模型能不能关、能不能分档记在 `MODEL_THINKING_SUPPORT`，模型列表里每个模型带 `thinking_support`（自建模型随底模），模型编辑页（勾了思考控制时）与 AI 步骤设置（选到这类模型时）据此提示。服务商固定死的采样参数（`FIXED_SAMPLING_PARAMS`，目前是 Kimi 的 `temperature`、`top_p`、`n`、`presence_penalty`、`frequency_penalty`，只接受一个值，`temperature` 还随思考开关变）在发送前一律去掉，不管值是多少、有没有勾思考控制；模型编辑页（参数设了这类参数时）和连接设置（选到 Kimi 时）经 `POST /openai/sampling-rules` 读同一张表显示提示。只有模型能力勾了「思考控制」（`capabilities.reasoning`，默认不勾）才翻译，否则丢弃，档位本身不会原样发给服务商。

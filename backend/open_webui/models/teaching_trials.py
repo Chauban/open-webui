@@ -87,7 +87,7 @@ class DraftAssignment(StrictModel):
 
     draft_min_chars: StrictInt = Field(default=0, ge=0, le=200000)
     photo_transcription_enabled: StrictBool = False
-    image_reading_enabled: StrictBool = False
+    image_reading_enabled: StrictBool = True
     title: str = Field(default='', max_length=1000)
     description: str | None = Field(default='', max_length=200000)
     classroom_ids: list[str] = Field(default_factory=list, max_length=100)
@@ -153,6 +153,7 @@ class TrialAction(StrictModel):
         'retry',
     ]
     text: str = Field(default='', max_length=200000)
+    content_json: dict | None = None
 
 
 class AdoptTrial(StrictModel):

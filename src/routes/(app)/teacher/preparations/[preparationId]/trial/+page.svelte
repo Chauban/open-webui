@@ -68,7 +68,10 @@
 		title: '',
 		description: '',
 		candidates: [],
-		sample: ''
+		sample: '',
+		sample_json: null,
+		sample_material_ids: [],
+		image_reading_enabled: true
 	};
 	let mode: TrialMode = 'single';
 	let current: TeachingComparisonGroup | null = null;
@@ -195,9 +198,16 @@
 			l.trial.state.status !== 'finished'
 	);
 	$: targetBusy = sendTargets.some((l) => l.busy || Boolean(l.trial.state.running_event_id));
-	$: sampleChanged = sendTargets.some((l) => l.trial.state.draft !== input.sample);
+	$: sampleChanged = sendTargets.some(
+		(l) =>
+			l.trial.state.draft !== input.sample ||
+			(input.sample_json != null &&
+				JSON.stringify(l.trial.state.draft_json ?? null) !== JSON.stringify(input.sample_json))
+	);
 	$: hasStarted = lanes.some((l) => l.trial.state.baseline !== null);
 	$: activeBaseline = lanes[0]?.trial.state.baseline ?? null;
+	$: activeBaselineJson = lanes[0]?.trial.state.baseline_json ?? null;
+	$: sampleHasImages = JSON.stringify(input.sample_json ?? null).includes('"writingImage"');
 	$: isCompareLayout = mode !== 'single' || lanes.length > 1;
 	$: hasAnyModalOpen =
 		showSampleModal || showHistoryModal || showPlansModal || showSavePlanModal || showAdoptModal;
@@ -264,8 +274,17 @@
 		collapsed = {};
 		activeLaneIndex = 0;
 		lanes = group.trials.map((trial) => ({ trial, busy: false, partial: '', error: '' }));
-		if (group.trials[0]?.state?.draft && !input.sample.trim()) {
-			input = { ...input, sample: group.trials[0].state.draft };
+		if (
+			(group.trials[0]?.state?.draft || group.trials[0]?.state?.draft_json) &&
+			!input.sample.trim() &&
+			!sampleHasImages
+		) {
+			input = {
+				...input,
+				sample: group.trials[0].state.draft,
+				sample_json: group.trials[0].state.draft_json ?? null,
+				sample_material_ids: group.trials[0].state.material_ids ?? []
+			};
 		}
 	}
 
@@ -349,7 +368,10 @@
 							title: existingTrial.config.title,
 							description: existingTrial.config.description,
 							candidates: [existingTrial.config.ai],
-							sample: existingTrial.state.draft
+							sample: existingTrial.state.draft,
+							sample_json: existingTrial.state.draft_json ?? null,
+							sample_material_ids: existingTrial.state.material_ids ?? [],
+							image_reading_enabled: existingTrial.state.image_reading_enabled ?? true
 						},
 						trials: [existingTrial]
 					};
@@ -453,21 +475,32 @@
 		}
 	}
 
-	async function act(lane: TrialLane, actionName: string, text = '', retry = false) {
+	async function act(
+		lane: TrialLane,
+		actionName: string,
+		text = '',
+		retry = false,
+		contentJson: WorkbenchInput['sample_json'] = undefined
+	) {
 		if (lane.busy) return;
 		lane.busy = true;
 		lane.error = '';
 		lane.partial = '';
 		touch();
 		try {
-			if (!retry && actionName === 'coaching_chat' && input.sample !== lane.trial.state.draft) {
+			const laneChanged =
+				input.sample !== lane.trial.state.draft ||
+				(input.sample_json != null &&
+					JSON.stringify(input.sample_json) !== JSON.stringify(lane.trial.state.draft_json ?? null));
+			if (!retry && actionName === 'coaching_chat' && laneChanged) {
 				await trialAction(
 					lane.trial.id,
 					{
 						expected_sequence: lane.trial.sequence,
 						idempotency_key: crypto.randomUUID(),
 						action: 'save',
-						text: input.sample
+						text: input.sample,
+						...(input.sample_json ? { content_json: input.sample_json } : {})
 					},
 					() => {}
 				);
@@ -478,7 +511,8 @@
 					expected_sequence: lane.trial.sequence,
 					idempotency_key: crypto.randomUUID(),
 					action: actionName,
-					text
+					text,
+					...(contentJson ? { content_json: contentJson } : {})
 				};
 			}
 			lane.controller = new AbortController();
@@ -509,10 +543,10 @@
 	async function runTrial(forceFresh = false) {
 		if (!work || busy || saving) return;
 		if (!sourceBranch) {
-			const minRequired = Math.max(1, draftMinChars || 0);
-			if (nonWhitespaceChars(input.sample) < minRequired) {
+			const minRequired = draftMinChars > 0 ? draftMinChars : sampleHasImages ? 0 : 1;
+			if (nonWhitespaceChars(input.sample) < minRequired || (nonWhitespaceChars(input.sample) === 0 && !sampleHasImages)) {
 				error =
-					nonWhitespaceChars(input.sample) === 0
+					nonWhitespaceChars(input.sample) === 0 && !sampleHasImages
 						? $i18n.t('请先粘贴或导入一篇学生样稿，再开始试教。')
 						: $i18n.t('当前样稿不足最低字数要求（至少 {{count}} 字）。', { count: minRequired });
 				configOpen = false;
@@ -542,14 +576,29 @@
 			);
 			runKey = null;
 			sourceBranch = null;
-			input = { ...input, sample: group.trials[0].state.draft };
+			input = {
+				...input,
+				sample: group.trials[0].state.draft,
+				sample_json: group.trials[0].state.draft_json ?? input.sample_json ?? null,
+				sample_material_ids: group.trials[0].state.material_ids ?? input.sample_material_ids ?? []
+			};
 			groups = [group, ...groups.filter((g) => g.id !== group.id)];
 			chooseGroup(group);
 			configOpen = false;
 			mobileTab = 'chat';
 			const pendingLanes = lanes.filter((l) => l.trial.state.baseline === null);
 			if (pendingLanes.length) {
-				await Promise.all(pendingLanes.map((l) => act(l, 'confirm', group.payload.sample)));
+				await Promise.all(
+					pendingLanes.map((l) =>
+						act(
+							l,
+							'confirm',
+							group.payload.sample,
+							false,
+							group.payload.sample_json ?? undefined
+						)
+					)
+				);
 			}
 		} catch (e) {
 			error = explainTrialError(e);
@@ -633,7 +682,9 @@
 		if (!ok) return;
 		input = {
 			...structuredClone(current.payload),
-			sample: lanes[0]?.trial.state.draft ?? input.sample
+			sample: lanes[0]?.trial.state.draft ?? input.sample,
+			sample_json: lanes[0]?.trial.state.draft_json ?? input.sample_json ?? null,
+			sample_material_ids: lanes[0]?.trial.state.material_ids ?? input.sample_material_ids ?? []
 		};
 		mode = deriveMode(input);
 		saved = false;
@@ -1214,8 +1265,15 @@
 						class="min-h-[460px] lg:col-span-5 {mobileTab === 'sample' ? '' : 'hidden lg:block'}"
 					>
 						<TrialSampleEditor
+							workbenchId={work?.id ?? ''}
 							bind:sample={input.sample}
+							bind:sampleJson={input.sample_json}
+							bind:sampleMaterialIds={input.sample_material_ids}
 							baseline={activeBaseline}
+							baselineJson={activeBaselineJson}
+							imageReadingEnabled={input.image_reading_enabled !== false}
+							{models}
+							candidates={input.candidates}
 							{draftMinChars}
 							started={hasStarted}
 							{busy}
@@ -1223,7 +1281,13 @@
 							hasSourceBranch={Boolean(sourceBranch)}
 							on:start={() => runTrial()}
 							on:restoreBaseline={() => {
-								if (activeBaseline !== null) input = { ...input, sample: activeBaseline };
+								if (activeBaseline !== null) {
+									input = {
+										...input,
+										sample: activeBaseline,
+										sample_json: structuredClone(activeBaselineJson)
+									};
+								}
 							}}
 						/>
 					</div>
@@ -1240,7 +1304,8 @@
 								{$i18n.t('共享试教样稿')}
 							</span>
 							<EduBadge
-								tone={nonWhitespaceChars(input.sample) >= Math.max(1, draftMinChars)
+								tone={nonWhitespaceChars(input.sample) >=
+								(draftMinChars > 0 ? draftMinChars : sampleHasImages ? 0 : 1)
 									? 'emerald'
 									: 'amber'}
 								soft
@@ -1248,9 +1313,9 @@
 								{nonWhitespaceChars(input.sample)}
 								{$i18n.t('字')}
 							</EduBadge>
-							{#if input.sample.trim()}
+							{#if input.sample.trim() || sampleHasImages}
 								<span class="max-w-lg truncate text-gray-500 dark:text-gray-400">
-									{input.sample.trim().slice(0, 90)}
+									{input.sample.trim().slice(0, 90) || $i18n.t('已导入含图样稿')}
 								</span>
 							{:else}
 								<span class="text-amber-700 dark:text-amber-400">
@@ -1264,7 +1329,7 @@
 							class={RW_BTN_SECONDARY}
 							on:click={() => (showSampleModal = true)}
 						>
-							{$i18n.t(input.sample.trim() ? '查看 / 修改样稿' : '粘贴或导入样稿')}
+							{$i18n.t(input.sample.trim() || sampleHasImages ? '查看 / 修改样稿' : '粘贴或导入样稿')}
 						</button>
 					</div>
 
@@ -1370,7 +1435,7 @@
 									class={RW_BTN_SECONDARY}
 									on:click={() => (showSampleModal = true)}
 								>
-									{$i18n.t(input.sample.trim() ? '查看 / 修改样稿' : '粘贴或导入样稿')}
+									{$i18n.t(input.sample.trim() || sampleHasImages ? '查看 / 修改样稿' : '粘贴或导入样稿')}
 								</button>
 							</div>
 						</div>
@@ -1405,8 +1470,15 @@
 <Modal bind:show={showSampleModal} size="xl" title={$i18n.t('共享试教样稿')} bodyClassName="!p-0">
 	<div class="h-[68vh] min-h-[380px]">
 		<TrialSampleEditor
+			workbenchId={work?.id ?? ''}
 			bind:sample={input.sample}
+			bind:sampleJson={input.sample_json}
+			bind:sampleMaterialIds={input.sample_material_ids}
 			baseline={activeBaseline}
+			baselineJson={activeBaselineJson}
+			imageReadingEnabled={input.image_reading_enabled !== false}
+			{models}
+			candidates={input.candidates}
 			{draftMinChars}
 			started={hasStarted}
 			{busy}
@@ -1418,7 +1490,13 @@
 				void runTrial();
 			}}
 			on:restoreBaseline={() => {
-				if (activeBaseline !== null) input = { ...input, sample: activeBaseline };
+				if (activeBaseline !== null) {
+					input = {
+						...input,
+						sample: activeBaseline,
+						sample_json: structuredClone(activeBaselineJson)
+					};
+				}
 			}}
 		/>
 	</div>

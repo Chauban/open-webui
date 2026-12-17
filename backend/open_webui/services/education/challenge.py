@@ -29,11 +29,23 @@ from open_webui.models.education import (
     RubricCriterion,
     RubricSchema,
 )
+from starlette.concurrency import run_in_threadpool
+
 from open_webui.services.education.ai_steps import (
     PlatformStepKey,
     StepModel,
+    available_models,
     call_step_model,
     resolve_step_model,
+)
+from open_webui.services.education.materials import (
+    assemble_model_materials,
+    build_multimodal_draft_parts,
+    detect_unmodified_pdf_source,
+    load_writing_bundle_paths,
+    make_bundle_loader,
+    resolve_multimodal_mode,
+    snapshot_materials,
 )
 
 log = logging.getLogger(__name__)
@@ -113,6 +125,8 @@ def build_turn_messages(
     turn_no: int,
     planned_rounds: int,
     followup_comment: Optional[str] = None,
+    *,
+    multimodal_draft_parts: list[dict] | None = None,
 ) -> list[dict]:
     lines = [
         f"【作业】{assignment.title}",
@@ -150,13 +164,53 @@ def build_turn_messages(
             "针对作者的回应，提出下一个仍然说服不了你的地方。"
         )
 
-    lines.append(f"【作者的文章】\n{_truncate_draft(draft_text)}")
-    lines.append(TURN_OUTPUT_CONTRACT)
+    if multimodal_draft_parts:
+        user_content = [
+            {"type": "text", "text": "\n\n".join(lines) + "\n\n【作者的文章与随附材料】"},
+            *multimodal_draft_parts,
+            {"type": "text", "text": TURN_OUTPUT_CONTRACT},
+        ]
+    else:
+        lines.append(f"【作者的文章】\n{_truncate_draft(draft_text)}")
+        lines.append(TURN_OUTPUT_CONTRACT)
+        user_content = "\n\n".join(lines)
 
     return [
         {"role": "system", "content": system_prompt},
-        {"role": "user", "content": "\n\n".join(lines)},
+        {"role": "user", "content": user_content},
     ]
+
+
+async def _prepare_challenge_draft_parts(
+    request, user, model: StepModel, assignment, writing_session_id: str, draft_text: str, draft_json: dict | None, db: Session
+) -> list[dict] | None:
+    if not assignment.image_reading_enabled or not draft_json:
+        return None
+    snapshots = snapshot_materials(writing_session_id, db)
+    if not snapshots:
+        return None
+    model_info = (await available_models(request, user)).get(model.model_id, {})
+    capabilities = ((model_info.get("info") or {}).get("meta") or {}).get("capabilities") or {}
+    single_pdf, is_unmodified_source = detect_unmodified_pdf_source(draft_text, draft_json, snapshots)
+    mode = resolve_multimodal_mode(
+        capabilities,
+        True,
+        has_pdf_source=bool(single_pdf),
+        is_unmodified_source=is_unmodified_source,
+    )
+    if mode not in ("native_pdf", "interleaved_vision"):
+        return None
+    bundle_paths = await run_in_threadpool(load_writing_bundle_paths, [m["id"] for m in snapshots])
+    mats = assemble_model_materials(draft_json, {m["id"]: m for m in snapshots}, True)
+    parts, actual_mode = build_multimodal_draft_parts(
+        _truncate_draft(draft_text),
+        draft_json,
+        mats,
+        mode=mode,
+        load_asset=make_bundle_loader(bundle_paths),
+        single_pdf=single_pdf,
+    )
+    return parts if actual_mode != "text_only" and isinstance(parts, list) else None
 
 
 def build_closing_messages(
@@ -481,6 +535,9 @@ async def start_challenge(
     focus_keys = list(assignment.challenge_focus_keys or [])
     focus_key = resolve_focus_key(focus_keys, 1)
     followup_comment = resolve_followup_comment(assignment, writing_session, db)
+    multimodal_parts = await _prepare_challenge_draft_parts(
+        request, user, model, assignment, writing_session.id, draft_text, version.note_snapshot_json, db
+    )
     challenge_text, quoted_span = await generate_turn(
         request,
         user,
@@ -494,6 +551,7 @@ async def start_challenge(
             1,
             assignment.challenge_rounds,
             followup_comment,
+            multimodal_draft_parts=multimodal_parts,
         ),
         draft_text,
     )
@@ -632,6 +690,16 @@ async def submit_challenge_response(
         focus_key = resolve_focus_key(
             list(challenge_session.focus_keys or []), next_turn_no
         )
+        multimodal_parts = await _prepare_challenge_draft_parts(
+            request,
+            user,
+            model,
+            assignment,
+            challenge_session.writing_session_id,
+            draft_text,
+            version.note_snapshot_json if version else None,
+            db,
+        )
         challenge_text, quoted_span = await generate_turn(
             request,
             user,
@@ -645,6 +713,7 @@ async def submit_challenge_response(
                 next_turn_no,
                 challenge_session.planned_rounds,
                 challenge_session.followup_comment,
+                multimodal_draft_parts=multimodal_parts,
             ),
             draft_text,
         )

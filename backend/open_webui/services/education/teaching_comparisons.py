@@ -11,6 +11,7 @@ from open_webui.models.teaching_comparisons import (
     SavedTeachingPlan,
     TeachingComparison,
     TeachingPlanAdoption,
+    TeachingTrialMaterial,
     TeachingWorkbench,
     WorkInput,
 )
@@ -30,6 +31,11 @@ from open_webui.services.education.teaching_runtime import (
 )
 from open_webui.services.education.teaching_trials import serialize_trial
 from open_webui.services.education.writing_context import normalize_draft_paragraphs
+from open_webui.services.education.writing_document import (
+    DocumentValidationError,
+    document_refs,
+    validate_document,
+)
 
 
 def record(row):
@@ -41,6 +47,42 @@ def authorized_work(user, work_id, db, lock=False):
     prep = owned(TeachingPreparation, row.preparation_id, user, db)
     authorize_preparation(user, prep.assignment_id, db)
     return row
+
+
+def _validate_workbench_sample(user_id: str, work_id: str, payload: WorkInput, db) -> tuple[dict | None, list[str]]:
+    validated_json = None
+    ref_ids: list[str] = []
+    if payload.sample_json is not None:
+        try:
+            validated_json = validate_document(payload.sample_json)
+        except DocumentValidationError as error:
+            raise HTTPException(400, str(error)) from error
+        refs = document_refs(validated_json)
+        ref_ids = [node['attrs']['materialId'] for node in refs]
+    all_ids = list(dict.fromkeys([*payload.sample_material_ids, *ref_ids]))
+    if len(all_ids) > 20:
+        raise HTTPException(400, 'Too many attached documents')
+    if all_ids:
+        rows = db.query(TeachingTrialMaterial).filter(TeachingTrialMaterial.id.in_(all_ids)).all()
+        by_id = {row.id: row for row in rows}
+        for mid in all_ids:
+            row = by_id.get(mid)
+            if row is None or row.owner_id != user_id or row.workbench_id != work_id:
+                raise HTTPException(404, 'Trial material not found')
+        if validated_json is not None:
+            for node in document_refs(validated_json):
+                attrs = node['attrs']
+                row = by_id[attrs['materialId']]
+                block = next((b for b in row.data['blocks'] if b['id'] == attrs['blockId']), None)
+                if block is None or (node['type'] == 'writingImage' and not block['image']):
+                    raise HTTPException(400, 'Invalid material reference')
+                if node['type'] == 'writingNote' and (
+                    block['kind'] not in {'footnote', 'endnote', 'annotation'} or attrs['kind'] != block['kind']
+                ):
+                    raise HTTPException(400, 'Invalid note reference')
+                if node['type'] == 'writingPlaceholder' and block['kind'] not in {'unsupported', 'chart'}:
+                    raise HTTPException(400, 'Invalid document placeholder')
+    return validated_json, all_ids
 
 
 def open_work(user, form, db):
@@ -61,6 +103,9 @@ def open_work(user, form, db):
                 description=seed.config['description'],
                 candidates=[seed.config['ai']],
                 sample=seed.state['draft'],
+                sample_json=seed.state.get('draft_json'),
+                sample_material_ids=list(seed.state.get('material_ids') or []),
+                image_reading_enabled=bool(seed.state.get('image_reading_enabled', True)),
             )
         else:
             title = (assignment.title if assignment else prep.payload['assignment'].get('title')) or ''
@@ -73,11 +118,19 @@ def open_work(user, form, db):
                 candidate = AiCandidate.model_validate(prep.payload['ai'])
             except Exception as error:
                 raise HTTPException(400, 'Teaching prompt and model are required for a trial') from error
+            initial_image_reading = (
+                bool(assignment.image_reading_enabled)
+                if assignment is not None
+                else bool(prep.payload['assignment'].get('image_reading_enabled', True))
+            )
             initial = WorkInput(
                 title=title,
                 description=description,
                 candidates=[candidate],
                 sample='',
+                sample_json=None,
+                sample_material_ids=[],
+                image_reading_enabled=initial_image_reading,
             )
         row = TeachingWorkbench(
             id=str(uuid.uuid4()),
@@ -96,7 +149,12 @@ def save_work(user, work_id, form, db):
     row = authorized_work(user, work_id, db, lock=True)
     if row.revision != form.expected_revision:
         raise HTTPException(409, 'Trial draft changed; reload before saving')
-    row.payload = form.payload.model_dump()
+    validated_json, all_ids = _validate_workbench_sample(user.id, work_id, form.payload, db)
+    data = form.payload.model_dump()
+    if validated_json is not None:
+        data['sample_json'] = validated_json
+    data['sample_material_ids'] = all_ids
+    row.payload = data
     row.revision += 1
     db.commit()
     return record(row)
@@ -109,8 +167,17 @@ def comparison_view(row, user, db):
     }
 
 
-def _ready_first_read_event(trial, normalized_sample, db):
-    if not normalized_sample or trial.state.get('baseline') != normalized_sample:
+def _ready_first_read_event(trial, normalized_sample, sample_json, image_reading_enabled, db):
+    from open_webui.services.education.writing_document import text_document
+
+    if trial.state.get('baseline') is None:
+        return None
+    if trial.state.get('baseline') != normalized_sample:
+        return None
+    if bool(trial.state.get('image_reading_enabled', False)) != bool(image_reading_enabled):
+        return None
+    expected_json = sample_json if sample_json is not None else text_document(normalized_sample)
+    if (trial.state.get('baseline_json') or None) != (expected_json or None):
         return None
     events = (
         db.query(TeachingTrialEvent)
@@ -141,10 +208,20 @@ async def run_comparison(request, user, work_id, form, db):
     if work.revision != form.expected_revision:
         raise HTTPException(409, 'Trial draft changed; reload before running')
     payload = WorkInput.model_validate(work.payload)
+    validated_json, all_material_ids = _validate_workbench_sample(user.id, work.id, payload, db)
     preparation = owned(TeachingPreparation, work.preparation_id, user, db)
     assignment = authorize_preparation(user, preparation.assignment_id, db)
     state = dict(
-        baseline=None, draft=payload.sample, dialogue=[], previous_text='', status='draft', running_event_id=None
+        baseline=None,
+        baseline_json=None,
+        draft=payload.sample,
+        draft_json=validated_json,
+        material_ids=all_material_ids,
+        image_reading_enabled=bool(payload.image_reading_enabled),
+        dialogue=[],
+        previous_text='',
+        status='draft',
+        running_event_id=None,
     )
     if form.source_trial_id:
         source = owned(TeachingTrialSession, form.source_trial_id, user, db)
@@ -163,7 +240,9 @@ async def run_comparison(request, user, work_id, form, db):
             donor = owned(TeachingTrialSession, reuse_id, user, db)
             if donor.preparation_id != work.preparation_id:
                 raise HTTPException(409, 'Reused trial does not belong to this preparation')
-            donor_event = _ready_first_read_event(donor, normalized_sample, db)
+            donor_event = _ready_first_read_event(
+                donor, normalized_sample, validated_json, payload.image_reading_enabled, db
+            )
             if donor_event is not None:
                 reusable_donors.append((donor, donor_event))
 

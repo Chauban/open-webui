@@ -24,7 +24,7 @@ class MaterialBlock(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     id: str
-    kind: Literal['image', 'page', 'footnote', 'endnote', 'textbox', 'header', 'footer', 'annotation', 'unsupported']
+    kind: Literal['image', 'page', 'chart', 'footnote', 'endnote', 'textbox', 'header', 'footer', 'annotation', 'unsupported']
     location: str
     text: str = Field(default='', max_length=200_000)
     extracted_text: str = Field(default='', max_length=200_000)

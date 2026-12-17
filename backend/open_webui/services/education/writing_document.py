@@ -275,7 +275,7 @@ def check_document_resources(document, session_id, db):
             block['kind'] not in {'footnote', 'endnote', 'annotation'} or attrs['kind'] != block['kind']
         ):
             raise HTTPException(400, 'Invalid note reference')
-        if node['type'] == 'writingPlaceholder' and block['kind'] != 'unsupported':
+        if node['type'] == 'writingPlaceholder' and block['kind'] not in {'unsupported', 'chart'}:
             raise HTTPException(400, 'Invalid document placeholder')
         if node['type'] == 'writingImage' and attrs.get('nativeText') and not block.get('native_text'):
             raise HTTPException(400, 'This image has no native document text layer')

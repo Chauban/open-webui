@@ -9,7 +9,13 @@
 	import { getSkills } from '$lib/apis/skills';
 	import { getFunctions } from '$lib/apis/functions';
 	import { getModelsDefaults } from '$lib/apis/configs';
-	import { getBaseModelTags, getModelTags, getFallbackModelOptions } from '$lib/apis/models';
+	import {
+		getBaseModelTags,
+		getModelTags,
+		getFallbackModelOptions,
+		probeModelPdfInput,
+		type ModelPdfProbeRecord
+	} from '$lib/apis/models';
 	import FallbackModelSelect from './FallbackModelSelect.svelte';
 	import { getVoices } from '$lib/apis/audio';
 
@@ -114,6 +120,8 @@
 	let defaultFilterIds = [];
 
 	let capabilities = { ...DEFAULT_CAPABILITIES };
+	let pdfProbing = false;
+	let pdfProbeResult: ModelPdfProbeRecord | null = null;
 	let defaultFeatureIds = [];
 	let builtinTools = {};
 
@@ -272,6 +280,9 @@
 
 		info.access_grants = accessGrants;
 		info.meta.capabilities = capabilities;
+		if (pdfProbeResult) {
+			info.meta.pdf_input_probe = pdfProbeResult;
+		}
 		if ($user?.role === 'admin') info.meta.fallback_model_id = fallbackModelId || null;
 
 		if (enableDescription) {
@@ -395,6 +406,34 @@
 	}
 	$: modelQuirks = quirkTexts(providerQuirks, $i18n.t);
 
+	const handleProbePdfInput = async () => {
+		const targetId = id || (model as any)?.id || '';
+		if (!targetId && !info.base_model_id) return;
+		pdfProbing = true;
+		try {
+			const res = await probeModelPdfInput(localStorage.token, {
+				id: targetId || String(info.base_model_id),
+				base_model_id: info.base_model_id || null,
+				name: name || (model as any)?.name || targetId,
+				save: false
+			});
+			capabilities = { ...capabilities, pdf_input: res.supported };
+			pdfProbeResult = res.probe;
+			if (res.supported) {
+				toast.success($i18n.t('支持原生 PDF 接收，已自动勾选（保存后生效）'));
+			} else {
+				toast.info(
+					$i18n.t('不支持原生 PDF 接收，已取消勾选（将自动走图文直读）') +
+						(res.detail ? `：${res.detail}` : '')
+				);
+			}
+		} catch (err) {
+			toast.error(typeof err === 'string' ? err : $i18n.t('测试原生 PDF 接收失败'));
+		} finally {
+			pdfProbing = false;
+		}
+	};
+
 	onMount(async () => {
 		if ($user?.role === 'admin') {
 			fallbackOptions = await getFallbackModelOptions(localStorage.token).catch(() => {
@@ -491,6 +530,7 @@
 
 			// Per-model overrides take precedence over admin defaults
 			capabilities = { ...capabilities, ...(model?.meta?.capabilities ?? {}) };
+			pdfProbeResult = model?.meta?.pdf_input_probe ?? null;
 			defaultFeatureIds = model?.meta?.defaultFeatureIds ?? defaultFeatureIds;
 			builtinTools = model?.meta?.builtinTools ?? builtinTools;
 			terminalId = model?.meta?.terminalId ?? '';
@@ -1002,7 +1042,14 @@
 									unavailable={fallbackOptionsUnavailable}
 								/>
 							{/if}
-							<Capabilities bind:capabilities />
+							<Capabilities
+								bind:capabilities
+								canProbePdfInput={$user?.role === 'admin' &&
+									Boolean(info.base_model_id || id || model?.id)}
+								pdfProbeBusy={pdfProbing}
+								{pdfProbeResult}
+								onProbePdfInput={handleProbePdfInput}
+							/>
 							<ProviderQuirksPanel notes={modelQuirks} testid="model-provider-quirks" />
 						</div>
 

@@ -4,8 +4,8 @@ from typing import Literal
 
 from open_webui.internal.db import Base, JSONField
 from open_webui.models.teaching_trials import AiCandidate, StrictModel
-from pydantic import Field, model_validator
-from sqlalchemy import BigInteger, Column, Integer, Text, UniqueConstraint
+from pydantic import Field, StrictBool, model_validator
+from sqlalchemy import BigInteger, Column, ForeignKey, Integer, Text, UniqueConstraint
 
 
 class WorkInput(StrictModel):
@@ -14,6 +14,9 @@ class WorkInput(StrictModel):
     description: str = Field(min_length=1, max_length=65000)
     candidates: list[AiCandidate] = Field(min_length=1, max_length=3)
     sample: str = Field(default='', max_length=200000)
+    sample_json: dict | None = None
+    sample_material_ids: list[str] = Field(default_factory=list, max_length=20)
+    image_reading_enabled: StrictBool = True
 
     @model_validator(mode='after')
     def comparison_contract(self):
@@ -133,3 +136,14 @@ class TeachingPlanAdoption(Base):
     request_hash = Column(Text, nullable=False)
     result = Column(JSONField, nullable=False)
     __table_args__ = (UniqueConstraint('preparation_id', 'request_key', name='teaching_plan_adoption_request_unique'),)
+
+
+class TeachingTrialMaterial(Base):
+    __tablename__ = 'teaching_trial_material'
+    id = Column(Text, primary_key=True)
+    owner_id = Column(Text, nullable=False, index=True)
+    workbench_id = Column(Text, ForeignKey('teaching_workbench.id', ondelete='CASCADE'), nullable=False, index=True)
+    filename = Column(Text, nullable=False)
+    bundle_path = Column(Text, nullable=False)
+    data = Column(JSONField, nullable=False)
+    created_at = Column(BigInteger, nullable=False)

@@ -55,7 +55,7 @@
 	let reflectionNotice = '';
 	let draft: AssignmentDraft = {
 		photoTranscriptionEnabled: false,
-		imageReadingEnabled: false,
+		imageReadingEnabled: true,
 		scoringMode: 'dimensions',
 		title: '',
 		description: '',

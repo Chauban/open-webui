@@ -24,7 +24,8 @@
 		toggleModelById,
 		updateModelById,
 		updateModelAccessGrants,
-		importModels
+		importModels,
+		probeModelPdfInput
 	} from '$lib/apis/models';
 	import { copyToClipboard } from '$lib/utils';
 	import { updateUserSettings } from '$lib/apis/users';
@@ -83,6 +84,7 @@
 	let sortable = null;
 
 	let models = null;
+	let probingPdfModelIds = new Set<string>();
 	import { getModelHealth, type ModelHealth } from '$lib/apis/analytics/model-health';
 	let healthByModel: Record<string, ModelHealth> = {};
 	let modelsConfig = null;
@@ -644,6 +646,67 @@
 					? $i18n.t('Model is now public')
 					: $i18n.t('Model is now private')
 			);
+			if (isPublicModel({ access_grants: nextAccessGrants })) {
+				void autoProbePublicModelPdfInput(model);
+			}
+		}
+	};
+
+	const autoProbePublicModelPdfInput = async (model) => {
+		if (
+			!model?.id ||
+			probingPdfModelIds.has(model.id) ||
+			model?.meta?.pdf_input_probe ||
+			model?.meta?.capabilities?.pdf_input === true
+		) {
+			return;
+		}
+		probingPdfModelIds = new Set([...probingPdfModelIds, model.id]);
+		try {
+			const res = await probeModelPdfInput(localStorage.token, {
+				id: model.id,
+				name: model.name ?? model.id,
+				save: true
+			});
+			if (res) {
+				models = models.map((m) =>
+					m.id === model.id
+						? {
+								...m,
+								meta: {
+									...(m.meta ?? {}),
+									capabilities: { ...(m.meta?.capabilities ?? {}), pdf_input: res.supported },
+									pdf_input_probe: res.probe
+								}
+							}
+						: m
+				);
+				_models.set(
+					await getModels(
+						localStorage.token,
+						$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
+					)
+				);
+				if (res.supported) {
+					toast.success(
+						$i18n.t('{{name}}：支持原生 PDF 接收，已自动开启', {
+							name: model.name ?? model.id
+						})
+					);
+				} else {
+					toast.info(
+						$i18n.t('{{name}}：不支持原生 PDF，将自动使用图文直读', {
+							name: model.name ?? model.id
+						})
+					);
+				}
+			}
+		} catch (error) {
+			console.warn('Auto PDF probe skipped for model:', model.id, error);
+		} finally {
+			const next = new Set(probingPdfModelIds);
+			next.delete(model.id);
+			probingPdfModelIds = next;
 		}
 	};
 
@@ -748,6 +811,9 @@
 					$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
 				)
 			);
+			if (!isPublic) {
+				void autoProbePublicModelPdfInput(model);
+			}
 		}
 	};
 
@@ -1163,6 +1229,20 @@
 												>
 													{modelAccessLabel(model)}
 												</span>
+
+												{#if probingPdfModelIds.has(model.id)}
+													<span
+														class="shrink-0 text-[0.6875rem] font-normal leading-4 text-amber-600 dark:text-amber-400"
+													>
+														{$i18n.t('检测原生 PDF…')}
+													</span>
+												{:else if model?.meta?.capabilities?.pdf_input === true}
+													<span
+														class="shrink-0 text-[0.6875rem] font-normal leading-4 text-emerald-700 dark:text-emerald-400"
+													>
+														{$i18n.t('原生 PDF')}
+													</span>
+												{/if}
 
 												{#if defaultModelIdSet.has(model.id)}
 													<span

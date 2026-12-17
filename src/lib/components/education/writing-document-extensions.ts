@@ -1,6 +1,6 @@
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
-import { Fragment, Slice } from '@tiptap/pm/model';
-import { AllSelection, Plugin } from '@tiptap/pm/state';
+import { Fragment, Slice } from 'prosemirror-model';
+import { AllSelection, Plugin, PluginKey } from 'prosemirror-state';
 import {
 	extractImportImages,
 	getWritingMaterialAsset,
@@ -14,11 +14,15 @@ type Options = {
 	sessionId: () => string;
 	submissionId?: () => string | null;
 	imageReading: () => boolean;
+	fetchAsset?: (materialId: string, asset: string) => Promise<Blob>;
+	hideRecognitionControls?: boolean;
 	onTranscription?: (metadata: Record<string, string>) => void;
 };
 
 const buttonClass =
 	'rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 focus-visible:outline';
+
+export const writingClipboardKey = new PluginKey('writingClipboard');
 
 const storedAttributes = (defaults: Record<string, unknown>) =>
 	Object.fromEntries(
@@ -285,7 +289,10 @@ export function writingExtensions(options: Options) {
 					}
 					replaceInput.value = '';
 				};
-				button('替换图片', () => replaceInput.click());
+				const replaceBtn = button('替换图片', () => replaceInput.click());
+				if (options.hideRecognitionControls) {
+					replaceBtn.hidden = true;
+				}
 				controls.append(replaceInput);
 				const recognize = button(
 					'读取参考图片',
@@ -344,14 +351,27 @@ export function writingExtensions(options: Options) {
 						options.imageReading() && node.attrs.readStatus === 'unreadable'
 							? t(node.attrs.readDetail || '未能读出图片文字，可重试或手动补充正文。')
 							: '';
+					if (
+						options.imageReading() &&
+						node.attrs.readStatus !== 'unreadable' &&
+						!status.textContent &&
+						imageUrl
+					) {
+						status.textContent = t('已随稿直传给多模态 AI 阅读');
+					}
 					width.value = String(node.attrs.width);
 					const native =
 						node.attrs.nativeText && (!options.imageReading() || !node.attrs.transcription);
 					summary.textContent = t(native ? '查看／编辑文字层' : '查看／校对识别文字');
 					details.hidden =
-						!options.imageReading() && !node.attrs.transcription && !node.attrs.nativeText;
-					recognize.hidden = !editor.isEditable || !options.imageReading();
-					insert.hidden = !editor.isEditable || (!options.imageReading() && !native);
+						Boolean(options.hideRecognitionControls) ||
+						(!options.imageReading() && !node.attrs.transcription && !node.attrs.nativeText);
+					recognize.hidden =
+						Boolean(options.hideRecognitionControls) || !editor.isEditable || !options.imageReading();
+					insert.hidden =
+						Boolean(options.hideRecognitionControls) ||
+						!editor.isEditable ||
+						(!options.imageReading() && !native);
 					input.readOnly = !editor.isEditable || (!options.imageReading() && !native);
 					if (document.activeElement !== input)
 						input.value = native ? node.attrs.nativeText : node.attrs.transcription;
@@ -361,18 +381,24 @@ export function writingExtensions(options: Options) {
 					assetKey = key;
 					const current = ++request;
 					status.textContent = t('正在加载图片…');
-					getWritingMaterialAsset(
-						localStorage.token,
-						node.attrs.materialId,
-						node.attrs.blockId + '.jpg',
-						options.submissionId?.()
-					)
+					const loadBlob = options.fetchAsset
+						? options.fetchAsset(node.attrs.materialId, node.attrs.blockId + '.jpg')
+						: getWritingMaterialAsset(
+								localStorage.token,
+								node.attrs.materialId,
+								node.attrs.blockId + '.jpg',
+								options.submissionId?.()
+							);
+					loadBlob
 						.then((blob) => {
 							if (disposed || current !== request) return;
 							if (imageUrl) URL.revokeObjectURL(imageUrl);
 							imageUrl = URL.createObjectURL(blob);
 							img.src = imageUrl;
-							status.textContent = '';
+							status.textContent =
+								options.imageReading() && node.attrs.readStatus !== 'unreadable'
+									? t('已随稿直传给多模态 AI 阅读')
+									: '';
 						})
 						.catch(() => {
 							if (!disposed && current === request)
@@ -509,6 +535,7 @@ export function writingExtensions(options: Options) {
 		name: 'writingClipboard',
 		addProseMirrorPlugins: () => [
 			new Plugin({
+				key: writingClipboardKey,
 				props: {
 					transformCopied: (slice, view) => {
 						if (!(view.state.selection instanceof AllSelection)) return slice;
