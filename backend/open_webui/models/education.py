@@ -2052,10 +2052,22 @@ class SubmissionListItem(BaseModel):
     revision_overview: Optional[dict] = None
 
 
+class SubmissionReviewAssignment(AssignmentScoringConfig):
+    """The task as submitted, with the grading standard applicable to this review."""
+
+    id: str
+    title: str
+    description: Optional[str]
+    classroom_id: Optional[str]
+    due_at: Optional[int]
+    task_mode: TaskMode
+    challenge_enabled: bool
+
+
 class SubmissionDetailResponse(BaseModel):
     submission: SubmissionModel
     timing: SubmissionTiming
-    assignment: AssignmentModel
+    assignment: SubmissionReviewAssignment
     writing_session: WritingSessionModel
     final_version: WritingVersionModel
     versions: list[WritingVersionSummaryModel]

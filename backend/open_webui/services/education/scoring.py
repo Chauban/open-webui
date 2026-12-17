@@ -3,6 +3,8 @@
 from open_webui.models.education import (
     AssignmentModel,
     AssignmentScoringConfig,
+    ProfileEvidencePayload,
+    SubmissionReviewAssignment,
     SubmissionReviewModel,
 )
 
@@ -24,6 +26,22 @@ def review_scoring_assignment(assignment: AssignmentModel, review: SubmissionRev
             'score_max': review.scoring_config.score_max,
             'rubric_schema': review.scoring_config.rubric_schema,
         }
+    )
+
+
+def build_review_assignment(grading: AssignmentModel, evidence: ProfileEvidencePayload) -> SubmissionReviewAssignment:
+    # 作业类型在提交后锁定。题目、要求、截止与试读开关取本轮证据，评分标准独立确定。
+    return SubmissionReviewAssignment(
+        id=evidence.assignment_id,
+        title=evidence.assignment.title,
+        description=evidence.assignment.description,
+        classroom_id=evidence.assignment.classroom_id,
+        due_at=evidence.assignment.assignment_due_at,
+        task_mode=grading.task_mode,
+        challenge_enabled=evidence.challenge.enabled,
+        scoring_mode=grading.scoring_mode,
+        score_max=grading.score_max,
+        rubric_schema=grading.rubric_schema,
     )
 
 
