@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
+	import { RW_SUBCARD } from './authoring-styles';
 	const i18n = getContext('i18n');
 	export let evidence: {
 		revisions: {
@@ -12,8 +13,10 @@
 	} | null = null;
 </script>
 
-{#if evidence}<details class="my-4 rounded-xl border p-4 dark:border-gray-700">
-		<summary>{$i18n.t('本次提交冻结的辅导版本与调用证据')}</summary>
+{#if evidence}<details class="{RW_SUBCARD} my-4 px-4 py-3 text-sm">
+		<summary class="cursor-pointer font-medium text-[#253448] dark:text-gray-100"
+			>{$i18n.t('本次提交冻结的辅导版本与调用证据')}</summary
+		>
 		<p class="my-2 text-sm text-gray-500">
 			{$i18n.t('这里展示每次调用当时使用的版本，之后发布的方案不会改写本次记录。')}
 		</p>

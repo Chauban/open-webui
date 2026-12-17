@@ -17,6 +17,9 @@
 	export let title = '';
 	// 子标签:标签名是词条 key,这里翻译。
 	export let tabs: Array<{ label: string; href: string }> = [];
+	export let surface: 'default' | 'paper' = 'default';
+
+	$: isPaper = surface === 'paper';
 
 	const WIDTH_CLASS = {
 		'4xl': 'max-w-4xl',
@@ -28,7 +31,9 @@
 	$: pathname = $page.url.pathname;
 	// 第一个标签是对象首页,只认精确匹配;其余标签的子路由(如学生画像)也算选中。
 	$: isTabActive = (tab: { href: string }, index: number) =>
-		index === 0 ? pathname === tab.href : pathname === tab.href || pathname.startsWith(`${tab.href}/`);
+		index === 0
+			? pathname === tab.href
+			: pathname === tab.href || pathname.startsWith(`${tab.href}/`);
 </script>
 
 <div
@@ -37,9 +42,11 @@
 		: ''}"
 >
 	<header
-		class="w-full shrink-0 drag-region {tabs.length > 0
-			? 'border-b border-gray-100 dark:border-gray-850'
-			: ''}"
+		class="w-full shrink-0 drag-region {isPaper
+			? 'border-b border-[#DCE2E9] bg-white dark:border-gray-800 dark:bg-gray-900'
+			: tabs.length > 0
+				? 'border-b border-gray-100 dark:border-gray-850'
+				: ''}"
 	>
 		<div class="flex items-start">
 			{#if $mobile}
@@ -63,7 +70,9 @@
 
 			<div class="min-w-0 flex-1">
 				<div
-					class="mx-auto w-full {WIDTH_CLASS[width]} {width === 'full' ? 'px-6' : 'px-4'} pt-3"
+					class="mx-auto w-full {WIDTH_CLASS[width]} {width === 'full'
+						? 'px-6'
+						: 'px-4'} pt-3 {isPaper && tabs.length === 0 ? 'pb-3' : ''}"
 				>
 					<!-- 分区导航(教师端四个分区);学生端没有 -->
 					<slot name="sections" />
@@ -72,8 +81,12 @@
 						<nav
 							aria-label={$i18n.t('Breadcrumb')}
 							class="{$$slots.sections
-								? 'mt-4'
-								: 'mt-1'} flex min-w-0 flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400"
+								? isPaper
+									? 'mt-2.5'
+									: 'mt-4'
+								: 'mt-1'} flex min-w-0 flex-wrap items-center gap-1 text-xs {isPaper
+								? 'text-[#647084] dark:text-gray-400'
+								: 'text-gray-500 dark:text-gray-400'}"
 						>
 							{#each crumbs as crumb, index}
 								{#if index > 0}
@@ -82,7 +95,9 @@
 								{#if crumb.href}
 									<a
 										href={crumb.href}
-										class="max-w-48 truncate hover:text-gray-800 hover:underline dark:hover:text-gray-200"
+										class="max-w-48 truncate hover:underline {isPaper
+											? 'hover:text-[#20406A] dark:hover:text-sky-300'
+											: 'hover:text-gray-800 dark:hover:text-gray-200'}"
 									>
 										{crumb.label}
 									</a>
@@ -98,25 +113,37 @@
 						class="{crumbs.length > 0
 							? 'mt-1'
 							: $$slots.sections
-								? 'mt-4'
+								? isPaper
+									? 'mt-2.5'
+									: 'mt-4'
 								: 'mt-2'} flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
 					>
-						<h1 class="min-w-0 truncate text-2xl font-semibold">{title}</h1>
+						<h1
+							class="min-w-0 truncate font-semibold {isPaper
+								? 'text-xl tracking-tight text-[#15314E] sm:text-2xl dark:text-gray-100'
+								: 'text-2xl'}"
+						>
+							{title}
+						</h1>
 						<div class="flex shrink-0 flex-wrap items-center gap-2">
 							<slot name="nav-actions" />
 						</div>
 					</div>
 
 					{#if tabs.length > 0}
-						<nav class="-mx-3 -mb-px mt-3 flex gap-1 overflow-x-auto">
+						<nav class="-mx-3 -mb-px {isPaper ? 'mt-2.5' : 'mt-3'} flex gap-1 overflow-x-auto">
 							{#each tabs as tab, index}
 								{@const active = isTabActive(tab, index)}
 								<a
 									href={tab.href}
 									aria-current={active ? 'page' : undefined}
 									class="shrink-0 border-b-2 px-3 pb-2 pt-1 text-sm font-medium transition {active
-										? 'border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100'
-										: 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'}"
+										? isPaper
+											? 'border-[#20406A] text-[#20406A] dark:border-sky-400 dark:text-sky-300'
+											: 'border-gray-900 text-gray-900 dark:border-gray-100 dark:text-gray-100'
+										: isPaper
+											? 'border-transparent text-[#647084] hover:text-[#20406A] dark:text-gray-400 dark:hover:text-gray-200'
+											: 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'}"
 								>
 									{$i18n.t(tab.label)}
 								</a>
@@ -128,7 +155,7 @@
 		</div>
 	</header>
 
-	<div class="min-h-0 flex-1 overflow-y-auto">
+	<div class="min-h-0 flex-1 overflow-y-auto {isPaper ? 'bg-[#FAF8F4] dark:bg-gray-950' : ''}">
 		<slot />
 	</div>
 </div>

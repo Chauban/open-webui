@@ -11,8 +11,12 @@
 	import type { StudentProfileFilters, TeacherStudentProfile } from '$lib/apis/education';
 	import TeacherPageShell from '$lib/components/education/TeacherPageShell.svelte';
 	import { classroomTabs } from '$lib/components/education/teacher-nav';
-	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
 	import StudentGrowthProfile from '$lib/components/education/StudentGrowthProfile.svelte';
+	import {
+		RW_STATE_ERROR,
+		RW_STATE_MUTED,
+		RW_WARM_STRIP
+	} from '$lib/components/education/authoring-styles';
 	import { getClassroomDisplayName, resolveErrorMessage } from '$lib/utils/education';
 	import { createLatestRequestGate } from '$lib/utils/latest-request';
 
@@ -61,14 +65,18 @@
 	title={profile?.student_name ?? ''}
 	tabs={classroomTabs($page.params.classroomId)}
 >
-	<div class="mx-auto max-w-6xl px-4 py-6">
+	<div class="mx-auto max-w-6xl px-4 py-5">
 		{#if loading}
-			<EduStateCard>{$i18n.t('Loading student profile...')}</EduStateCard>
+			<div class={RW_STATE_MUTED}>{$i18n.t('Loading student profile...')}</div>
 		{:else if loadError}
-			<EduStateCard tone="error">{loadError}</EduStateCard>
+			<div class={RW_STATE_ERROR}>{loadError}</div>
 		{:else}
 			{#if profile.student_email}
-				<div class="mb-4 text-sm text-gray-500 dark:text-gray-400">{profile.student_email}</div>
+				<div
+					class="{RW_WARM_STRIP} mb-4 inline-flex items-center px-3 py-1 text-xs font-medium text-[#4A596D] dark:text-gray-300"
+				>
+					{profile.student_email}
+				</div>
 			{/if}
 			<StudentGrowthProfile
 				{profile}

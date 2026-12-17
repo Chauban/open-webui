@@ -15,10 +15,17 @@
 	} from '$lib/apis/education';
 	import TeacherPageShell from '$lib/components/education/TeacherPageShell.svelte';
 	import SubmissionQueue from '$lib/components/education/SubmissionQueue.svelte';
-	import EduButton from '$lib/components/education/EduButton.svelte';
-	import EduCard from '$lib/components/education/EduCard.svelte';
 	import EduDateTimeField from '$lib/components/education/EduDateTimeField.svelte';
-	import { EDU_FIELD_CLASS } from '$lib/components/education/styles';
+	import {
+		RW_BTN_PRIMARY_SM,
+		RW_BTN_SECONDARY,
+		RW_FIELD_SM,
+		RW_PANEL_HEADER,
+		RW_PAPER_SHEET,
+		RW_TABLE_HEAD,
+		RW_TABLE_ROW,
+		RW_WARM_STRIP
+	} from '$lib/components/education/authoring-styles';
 	import { assignmentTabs } from '$lib/components/education/teacher-nav';
 	import { formatEpoch, resolveErrorMessage, toLocalDateTimeInput } from '$lib/utils/education';
 
@@ -139,31 +146,32 @@
 	title={assignmentItem?.assignment?.title ?? ''}
 	tabs={assignmentTabs(assignmentId)}
 >
-	<div class="mx-auto max-w-6xl px-4 py-6">
+	<div class="mx-auto max-w-6xl px-4 py-5">
 		<SubmissionQueue {assignmentId} bind:status unsubmittedCount={unsubmitted.length}>
-			<EduCard slot="unsubmitted" padding="none">
-				<div
-					class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-gray-800"
-				>
-					<div class="text-sm text-gray-600 dark:text-gray-400">
+			<div slot="unsubmitted" class="{RW_PAPER_SHEET} overflow-hidden">
+				<div class={RW_PANEL_HEADER}>
+					<div class="text-sm text-[#4A596D] dark:text-gray-400">
 						{$i18n.t('{{count}} students have not submitted yet.', { count: unsubmitted.length })}
 					</div>
 					{#if unsubmitted.length > 0}
-						<EduButton variant="primary" disabled={remindingAll} on:click={remindAll}>
+						<button
+							type="button"
+							class={RW_BTN_PRIMARY_SM}
+							disabled={remindingAll}
+							on:click={remindAll}
+						>
 							{remindingAll ? $i18n.t('Sending...') : $i18n.t('Remind All')}
-						</EduButton>
+						</button>
 					{/if}
 				</div>
 				{#if unsubmitted.length === 0}
-					<div class="px-4 py-6 text-sm text-gray-500 dark:text-gray-400">
+					<div class="px-4 py-8 text-center text-sm text-[#647084] dark:text-gray-400">
 						{$i18n.t('Everyone has submitted. Nice!')}
 					</div>
 				{:else}
 					<div class="overflow-x-auto">
 						<table class="w-full min-w-[40rem] text-sm">
-							<thead
-								class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-							>
+							<thead class={RW_TABLE_HEAD}>
 								<tr>
 									<th class="px-4 py-2.5 font-medium">{$i18n.t('Student')}</th>
 									<th class="px-4 py-2.5 font-medium">{$i18n.t('Email')}</th>
@@ -173,16 +181,18 @@
 							</thead>
 							<tbody>
 								{#each unsubmitted as student}
-									<tr class="border-t border-gray-100 dark:border-gray-800">
-										<td class="px-4 py-3 font-medium">{student.user_name}</td>
-										<td class="truncate px-4 py-3 text-gray-500 dark:text-gray-400">
+									<tr class={RW_TABLE_ROW}>
+										<td class="px-4 py-3 font-medium text-[#253448] dark:text-gray-100">
+											{student.user_name}
+										</td>
+										<td class="truncate px-4 py-3 text-[#647084] dark:text-gray-400">
 											{student.user_email ?? '—'}
 										</td>
 										<td class="px-4 py-3">
 											<div
 												class={student.extension
 													? 'text-emerald-700 dark:text-emerald-300'
-													: 'text-gray-500 dark:text-gray-400'}
+													: 'text-[#647084] dark:text-gray-400'}
 											>
 												{formatEpoch(student.effective_due_at) || '—'}
 											</div>
@@ -196,76 +206,94 @@
 										</td>
 										<td class="px-4 py-3">
 											<div class="flex flex-wrap gap-2">
-												<EduButton
-													size="sm"
+												<button
+													type="button"
+													class={RW_BTN_SECONDARY}
 													disabled={remindingIds.has(student.user_id)}
 													on:click={() => remindOne(student.user_id)}
 												>
 													{remindingIds.has(student.user_id)
 														? $i18n.t('Sending...')
 														: $i18n.t('Remind')}
-												</EduButton>
-												<EduButton
-													size="sm"
+												</button>
+												<button
+													type="button"
+													class={RW_BTN_SECONDARY}
 													on:click={() =>
 														extendingId === student.user_id
 															? closeExtension()
 															: openExtension(student)}
 												>
 													{student.extension ? $i18n.t('Change Due Time') : $i18n.t('Extend')}
-												</EduButton>
+												</button>
 											</div>
 										</td>
 									</tr>
 									{#if extendingId === student.user_id}
-										<tr class="bg-gray-50 dark:bg-gray-800/60">
+										<tr
+											class="border-t border-[#E5EAF0] bg-[#F7F3EA]/45 dark:border-gray-800 dark:bg-gray-800/50"
+										>
 											<td colspan="4" class="px-4 py-4">
-												<div class="flex flex-wrap items-end gap-3">
-													<div class="min-w-56">
-														<div class="mb-1 text-xs text-gray-500 dark:text-gray-400">
-															{$i18n.t('New due time for this student')}
-														</div>
-														<EduDateTimeField
-															bind:value={extendDueAt}
-															className="w-full {EDU_FIELD_CLASS}"
-														/>
-													</div>
-													<div class="min-w-56 flex-1">
-														<div class="mb-1 text-xs text-gray-500 dark:text-gray-400">
-															{$i18n.t('Reason (optional)')}
-														</div>
-														<input
-															bind:value={extendReason}
-															maxlength="200"
-															class="w-full {EDU_FIELD_CLASS}"
-															placeholder={$i18n.t('Sick leave, device failure, ...')}
-														/>
-													</div>
-													<div class="flex gap-2">
-														<EduButton
-															variant="primary"
-															size="sm"
-															disabled={savingExtension}
-															on:click={() => saveExtension(student.user_id)}
-														>
-															{savingExtension ? $i18n.t('Saving...') : $i18n.t('Save')}
-														</EduButton>
-														{#if student.extension}
-															<EduButton
-																size="sm"
-																disabled={savingExtension}
-																on:click={() => revokeExtension(student.user_id)}
+												<div class="{RW_WARM_STRIP} p-3.5">
+													<div class="flex flex-wrap items-end gap-3">
+														<div class="min-w-56">
+															<div
+																class="mb-1 text-xs font-medium text-[#4A596D] dark:text-gray-400"
 															>
-																{$i18n.t('Remove Extension')}
-															</EduButton>
-														{/if}
-														<EduButton size="sm" disabled={savingExtension} on:click={closeExtension}>
-															{$i18n.t('Cancel')}
-														</EduButton>
+																{$i18n.t('New due time for this student')}
+															</div>
+															<EduDateTimeField
+																bind:value={extendDueAt}
+																className="w-full {RW_FIELD_SM}"
+															/>
+														</div>
+														<div class="min-w-56 flex-1">
+															<div
+																class="mb-1 text-xs font-medium text-[#4A596D] dark:text-gray-400"
+															>
+																{$i18n.t('Reason (optional)')}
+															</div>
+															<input
+																bind:value={extendReason}
+																maxlength="200"
+																class="w-full {RW_FIELD_SM}"
+																placeholder={$i18n.t('Sick leave, device failure, ...')}
+															/>
+														</div>
+														<div class="flex flex-wrap gap-2">
+															<button
+																type="button"
+																class={RW_BTN_PRIMARY_SM}
+																disabled={savingExtension}
+																on:click={() => saveExtension(student.user_id)}
+															>
+																{savingExtension ? $i18n.t('Saving...') : $i18n.t('Save')}
+															</button>
+															{#if student.extension}
+																<button
+																	type="button"
+																	class={RW_BTN_SECONDARY}
+																	disabled={savingExtension}
+																	on:click={() => revokeExtension(student.user_id)}
+																>
+																	{$i18n.t('Remove Extension')}
+																</button>
+															{/if}
+															<button
+																type="button"
+																class={RW_BTN_SECONDARY}
+																disabled={savingExtension}
+																on:click={closeExtension}
+															>
+																{$i18n.t('Cancel')}
+															</button>
+														</div>
 													</div>
-												</div>
-												<div class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-													{$i18n.t('Only this student is affected. The class due time stays unchanged.')}
+													<div class="mt-2 text-xs text-[#647084] dark:text-gray-400">
+														{$i18n.t(
+															'Only this student is affected. The class due time stays unchanged.'
+														)}
+													</div>
 												</div>
 											</td>
 										</tr>
@@ -275,7 +303,7 @@
 						</table>
 					</div>
 				{/if}
-			</EduCard>
+			</div>
 		</SubmissionQueue>
 	</div>
 </TeacherPageShell>

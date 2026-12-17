@@ -13,12 +13,21 @@
 
 	import { getTeacherAssignment } from '$lib/apis/education';
 	import TeacherPageShell from '$lib/components/education/TeacherPageShell.svelte';
+	import TeacherStatStrip, {
+		type TeacherStatItem
+	} from '$lib/components/education/TeacherStatStrip.svelte';
 	import EduActionMenu from '$lib/components/education/EduActionMenu.svelte';
 	import EduBadge from '$lib/components/education/EduBadge.svelte';
-	import EduButton from '$lib/components/education/EduButton.svelte';
-	import EduCard from '$lib/components/education/EduCard.svelte';
-	import EduStatCard from '$lib/components/education/EduStatCard.svelte';
-	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
+	import {
+		RW_BTN_SECONDARY,
+		RW_LINK,
+		RW_PANEL_HEADER,
+		RW_PAPER_SHEET,
+		RW_STATE_ERROR,
+		RW_STATE_MUTED,
+		RW_SUBCARD,
+		RW_WARM_STRIP
+	} from '$lib/components/education/authoring-styles';
 	import { assignmentTabs } from '$lib/components/education/teacher-nav';
 	import { formatEpoch, getClassroomDisplayName, resolveErrorMessage } from '$lib/utils/education';
 
@@ -46,8 +55,40 @@
 				{ key: 'reviewed', count: item.reviewed_count, className: 'bg-emerald-500' },
 				{ key: 'returned', count: item.returned_count, className: 'bg-sky-400' },
 				{ key: 'pending', count: item.pending_review_count, className: 'bg-amber-400' },
-				{ key: 'unsubmitted', count: unsubmittedCount, className: 'bg-gray-200 dark:bg-gray-700' }
+				{ key: 'unsubmitted', count: unsubmittedCount, className: 'bg-[#E5EAF0] dark:bg-gray-700' }
 			]
+		: [];
+	$: statItems = item
+		? ([
+				{
+					label: 'Submitted',
+					value: `${item.submission_count}/${item.student_count}`,
+					hint: 'Students who handed in the current round',
+					href: `${base}/submissions?status=all`
+				},
+				{
+					label: 'To Review',
+					value: item.pending_review_count,
+					tone: item.pending_review_count > 0 ? ('amber' as const) : ('default' as const),
+					href: `${base}/submissions?status=pending`
+				},
+				...($config?.features?.enable_education_return
+					? [
+							{
+								label: 'Returned',
+								value: item.returned_count,
+								hint: 'Waiting for the student to resubmit',
+								href: `${base}/submissions?status=returned`
+							}
+						]
+					: []),
+				{
+					label: 'Unsubmitted',
+					value: unsubmittedCount,
+					hint: 'Remind them or grant an extension',
+					href: `${base}/submissions?status=unsubmitted`
+				}
+			] satisfies TeacherStatItem[])
 		: [];
 
 	const copyWriteLink = async () => {
@@ -79,7 +120,9 @@
 >
 	<svelte:fragment slot="nav-actions">
 		{#if item}
-			<EduButton on:click={copyWriteLink}>{$i18n.t('Copy Student Link')}</EduButton>
+			<button type="button" class={RW_BTN_SECONDARY} on:click={copyWriteLink}>
+				{$i18n.t('Copy Student Link')}
+			</button>
 			<EduActionMenu
 				items={[
 					{
@@ -91,22 +134,27 @@
 		{/if}
 	</svelte:fragment>
 
-	<div class="mx-auto max-w-6xl px-4 py-6">
+	<div class="mx-auto max-w-6xl space-y-5 px-4 py-5">
 		{#if loading}
-			<EduStateCard>{$i18n.t('Loading assignment...')}</EduStateCard>
+			<div class={RW_STATE_MUTED}>{$i18n.t('Loading assignment...')}</div>
 		{:else if loadError}
-			<EduStateCard tone="error">{loadError}</EduStateCard>
+			<div class={RW_STATE_ERROR}>{loadError}</div>
 		{:else}
-			<div class="mb-5 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+			<div
+				class="{RW_WARM_STRIP} flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2 text-xs text-[#4A596D] dark:text-gray-300"
+			>
 				{#if item.classroom}
-					<a href={`/teacher/classrooms/${item.classroom.id}`} class="hover:underline">
+					<a
+						href={`/teacher/classrooms/${item.classroom.id}`}
+						class="font-medium text-[#20406A] hover:underline dark:text-sky-300"
+					>
 						{getClassroomDisplayName(item.classroom.name, t)}
 					</a>
 					<span class="text-gray-300 dark:text-gray-600">·</span>
 				{/if}
 				<span title={formatEpoch(assignment.due_at)}>
 					{$i18n.t('Due At')}: {formatEpoch(assignment.due_at)}
-					<span class={isPastDue ? 'text-rose-600 dark:text-rose-400' : 'text-gray-400'}>
+					<span class={isPastDue ? 'text-rose-600 dark:text-rose-400' : 'text-[#647084]'}>
 						({dayjs(assignment.due_at * 1000)
 							.locale($i18n.language)
 							.fromNow()})
@@ -117,148 +165,123 @@
 				</EduBadge>
 			</div>
 
-			<div
-				class="mb-4 grid gap-4 sm:grid-cols-2 {$config?.features?.enable_education_return
-					? 'lg:grid-cols-4'
-					: 'lg:grid-cols-3'}"
-			>
-				<EduStatCard
-					label="Submitted"
-					value={`${item.submission_count}/${item.student_count}`}
-					hint="Students who handed in the current round"
-					href={`${base}/submissions?status=all`}
-				/>
-				<EduStatCard
-					label="To Review"
-					value={item.pending_review_count}
-					tone={item.pending_review_count > 0 ? 'amber' : 'default'}
-					href={`${base}/submissions?status=pending`}
-				/>
-				{#if $config?.features?.enable_education_return}
-					<EduStatCard
-						label="Returned"
-						value={item.returned_count}
-						hint="Waiting for the student to resubmit"
-						href={`${base}/submissions?status=returned`}
-					/>
-				{/if}
-				<EduStatCard
-					label="Unsubmitted"
-					value={unsubmittedCount}
-					hint="Remind them or grant an extension"
-					href={`${base}/submissions?status=unsubmitted`}
-				/>
-			</div>
-
-			{#if item.student_count > 0}
-				<EduCard class="mb-6">
-					<div class="flex h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-						{#each progressSegments as segment}
-							{#if segment.count > 0}
-								<div
-									class={segment.className}
-									style={`width: ${(segment.count / item.student_count) * 100}%`}
-								></div>
+			<TeacherStatStrip items={statItems}>
+				<svelte:fragment slot="footer">
+					{#if item.student_count > 0}
+						<div class="flex h-2 overflow-hidden rounded-full bg-[#EEF1F5] dark:bg-gray-800">
+							{#each progressSegments as segment}
+								{#if segment.count > 0}
+									<div
+										class={segment.className}
+										style={`width: ${(segment.count / item.student_count) * 100}%`}
+									></div>
+								{/if}
+							{/each}
+						</div>
+						<div
+							class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#647084] dark:text-gray-400"
+						>
+							<span>
+								<span class="mr-1.5 inline-block size-2 rounded-full bg-emerald-500"></span>
+								{$i18n.t('Reviewed')}
+								{item.reviewed_count}
+							</span>
+							{#if $config?.features?.enable_education_return}
+								<span>
+									<span class="mr-1.5 inline-block size-2 rounded-full bg-sky-400"></span>
+									{$i18n.t('Returned')}
+									{item.returned_count}
+								</span>
 							{/if}
-						{/each}
-					</div>
-					<div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-						<span
-							><span class="mr-1 inline-block size-2 rounded-full bg-emerald-500"></span>{$i18n.t(
-								'Reviewed'
-							)}
-							{item.reviewed_count}</span
-						>
-						{#if $config?.features?.enable_education_return}
-							<span
-								><span class="mr-1 inline-block size-2 rounded-full bg-sky-400"></span>{$i18n.t(
-									'Returned'
-								)}
-								{item.returned_count}</span
-							>
-						{/if}
-						<span
-							><span class="mr-1 inline-block size-2 rounded-full bg-amber-400"></span>{$i18n.t(
-								'To Review'
-							)}
-							{item.pending_review_count}</span
-						>
-						<span
-							><span class="mr-1 inline-block size-2 rounded-full bg-gray-300 dark:bg-gray-600"
-							></span>{$i18n.t('Unsubmitted')}
-							{unsubmittedCount}</span
-						>
-					</div>
-				</EduCard>
-			{/if}
-
-			<EduCard>
-				<div class="mb-4 flex items-center justify-between">
-					<h2 class="text-sm font-semibold">{$i18n.t('Assignment Brief')}</h2>
-					<EduButton variant="link" on:click={() => goto(`${base}/settings`)}>
-						{$i18n.t('Edit settings')}
-					</EduButton>
-				</div>
-				<div class="whitespace-pre-wrap text-sm text-gray-700 dark:text-gray-300">
-					{assignment.description || $i18n.t('No description')}
-				</div>
-				<dl
-					class="mt-5 grid gap-x-6 gap-y-3 border-t border-gray-100 pt-4 text-sm sm:grid-cols-2 dark:border-gray-800"
-				>
-					<div>
-						<dt class="text-xs text-gray-500 dark:text-gray-400">{$i18n.t('Assignment type')}</dt>
-						<dd class="mt-0.5">
-							{$i18n.t(taskTypeLabel(assignment.task_mode))}
-						</dd>
-					</div>
-					<div>
-						<dt class="text-xs text-gray-500 dark:text-gray-400">{$i18n.t('Rubric')}</dt>
-						<dd class="mt-0.5">
-							{assignment.rubric_schema.criteria
-								.map((criterion) => `${criterion.label} ${criterion.max_score}`)
-								.join(' · ')}
-							<span class="text-gray-400">/ {assignment.score_max}</span>
-						</dd>
-					</div>
-					{#if !isRevision(assignment.task_mode) && ($config?.features?.enable_education_coaching_styles ?? true)}
-						<div>
-							<dt class="text-xs text-gray-500 dark:text-gray-400">
-								{$i18n.t('AI Coaching Style')}
-							</dt>
-							<dd class="mt-0.5">{$i18n.t(COACHING_TITLES[assignment.coaching_style])}</dd>
+							<span>
+								<span class="mr-1.5 inline-block size-2 rounded-full bg-amber-400"></span>
+								{$i18n.t('To Review')}
+								{item.pending_review_count}
+							</span>
+							<span>
+								<span class="mr-1.5 inline-block size-2 rounded-full bg-[#CBD3DF] dark:bg-gray-600"
+								></span>
+								{$i18n.t('Unsubmitted')}
+								{unsubmittedCount}
+							</span>
 						</div>
 					{/if}
-					<!-- 修订初稿作业结构上没有试读，不显示这一行，免得读成「没开」。 -->
-					{#if !isRevision(assignment.task_mode)}
-						<div>
-							<dt class="text-xs text-gray-500 dark:text-gray-400">
-								{$i18n.t('AI Reader Check Before Submitting')}
+				</svelte:fragment>
+			</TeacherStatStrip>
+
+			<section class="{RW_PAPER_SHEET} overflow-hidden">
+				<div class={RW_PANEL_HEADER}>
+					<h2 class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+						{$i18n.t('Assignment Brief')}
+					</h2>
+					<button type="button" class={RW_LINK} on:click={() => goto(`${base}/settings`)}>
+						{$i18n.t('Edit settings')}
+					</button>
+				</div>
+				<div class="p-4 sm:p-5">
+					<div class="whitespace-pre-wrap text-sm leading-6 text-[#253448] dark:text-gray-200">
+						{assignment.description || $i18n.t('No description')}
+					</div>
+					<dl class="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+						<div class="{RW_SUBCARD} px-3.5 py-2.5">
+							<dt class="text-xs text-[#647084] dark:text-gray-400">
+								{$i18n.t('Assignment type')}
 							</dt>
-							<dd class="mt-0.5">
-								{assignment.challenge_enabled
-									? $i18n.t('AI reader check on · {{count}} rounds', {
-											count: assignment.challenge_rounds
-										})
-									: $i18n.t('AI reader check off')}
+							<dd class="mt-1 text-sm font-medium text-[#253448] dark:text-gray-100">
+								{$i18n.t(taskTypeLabel(assignment.task_mode))}
 							</dd>
 						</div>
-					{/if}
-					<div>
-						<dt class="text-xs text-gray-500 dark:text-gray-400">
-							{$i18n.t('Reflection Before Submitting')}
-						</dt>
-						<dd class="mt-0.5">
-							{isRevision(assignment.task_mode)
-								? $i18n.t('{{count}} reflection questions', {
-										count: assignment.reflection_questions?.length ?? 0
-									})
-								: $i18n.t('{{count}} reflection questions, plus "Did you use AI?"', {
-										count: assignment.reflection_questions?.length ?? 0
-									})}
-						</dd>
-					</div>
-				</dl>
-			</EduCard>
+						<div class="{RW_SUBCARD} px-3.5 py-2.5">
+							<dt class="text-xs text-[#647084] dark:text-gray-400">{$i18n.t('Rubric')}</dt>
+							<dd class="mt-1 text-sm text-[#253448] dark:text-gray-100">
+								{assignment.rubric_schema.criteria
+									.map((criterion) => `${criterion.label} ${criterion.max_score}`)
+									.join(' · ')}
+								<span class="text-[#647084]">/ {assignment.score_max}</span>
+							</dd>
+						</div>
+						{#if !isRevision(assignment.task_mode) && ($config?.features?.enable_education_coaching_styles ?? true)}
+							<div class="{RW_SUBCARD} px-3.5 py-2.5">
+								<dt class="text-xs text-[#647084] dark:text-gray-400">
+									{$i18n.t('AI Coaching Style')}
+								</dt>
+								<dd class="mt-1 text-sm font-medium text-[#253448] dark:text-gray-100">
+									{$i18n.t(COACHING_TITLES[assignment.coaching_style])}
+								</dd>
+							</div>
+						{/if}
+						<!-- 修订初稿作业结构上没有试读，不显示这一行，免得读成「没开」。 -->
+						{#if !isRevision(assignment.task_mode)}
+							<div class="{RW_SUBCARD} px-3.5 py-2.5">
+								<dt class="text-xs text-[#647084] dark:text-gray-400">
+									{$i18n.t('AI Reader Check Before Submitting')}
+								</dt>
+								<dd class="mt-1 text-sm text-[#253448] dark:text-gray-100">
+									{assignment.challenge_enabled
+										? $i18n.t('AI reader check on · {{count}} rounds', {
+												count: assignment.challenge_rounds
+											})
+										: $i18n.t('AI reader check off')}
+								</dd>
+							</div>
+						{/if}
+						<div class="{RW_SUBCARD} px-3.5 py-2.5">
+							<dt class="text-xs text-[#647084] dark:text-gray-400">
+								{$i18n.t('Reflection Before Submitting')}
+							</dt>
+							<dd class="mt-1 text-sm text-[#253448] dark:text-gray-100">
+								{isRevision(assignment.task_mode)
+									? $i18n.t('{{count}} reflection questions', {
+											count: assignment.reflection_questions?.length ?? 0
+										})
+									: $i18n.t('{{count}} reflection questions, plus "Did you use AI?"', {
+											count: assignment.reflection_questions?.length ?? 0
+										})}
+							</dd>
+						</div>
+					</dl>
+				</div>
+			</section>
 		{/if}
 	</div>
 </TeacherPageShell>

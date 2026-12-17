@@ -11,11 +11,20 @@
 	import Modal from '$lib/components/common/Modal.svelte';
 	import TeacherPageShell from '$lib/components/education/TeacherPageShell.svelte';
 	import EduActionMenu from '$lib/components/education/EduActionMenu.svelte';
-	import EduButton from '$lib/components/education/EduButton.svelte';
 	import Plus from '$lib/components/icons/Plus.svelte';
-	import EduCard from '$lib/components/education/EduCard.svelte';
-	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
-	import { EDU_FIELD_CLASS } from '$lib/components/education/styles';
+	import {
+		RW_BTN_PRIMARY,
+		RW_BTN_SECONDARY,
+		RW_FIELD,
+		RW_LABEL,
+		RW_PANEL_HEADER,
+		RW_PAPER_SHEET,
+		RW_SECTION_BADGE,
+		RW_STATE_ERROR,
+		RW_STATE_MUTED,
+		RW_TABLE_HEAD,
+		RW_TABLE_ROW
+	} from '$lib/components/education/authoring-styles';
 	import { getClassroomDisplayName, resolveErrorMessage } from '$lib/utils/education';
 
 	// 建班一学期只做几次,不该常驻在列表上方;改成顶栏按钮 + 弹窗,列表放第一位。
@@ -93,38 +102,49 @@
 		}
 	];
 
+	$: totalStudents = classrooms.reduce((sum, item) => sum + (item.student_count ?? 0), 0);
+
 	onMount(loadClassrooms);
 </script>
 
 <TeacherPageShell title={$i18n.t('Classrooms')}>
 	<svelte:fragment slot="nav-actions">
-		<EduButton variant="primary" on:click={() => (showCreate = true)}>
+		<button type="button" class={RW_BTN_PRIMARY} on:click={() => (showCreate = true)}>
 			<Plus className="size-4" strokeWidth="2.5" />
 			{$i18n.t('Create Classroom')}
-		</EduButton>
+		</button>
 	</svelte:fragment>
 
-	<div class="mx-auto max-w-6xl px-4 py-6">
+	<div class="mx-auto max-w-6xl space-y-5 px-4 py-5">
 		{#if loadError}
-			<EduStateCard tone="error">{loadError}</EduStateCard>
+			<div class={RW_STATE_ERROR}>{loadError}</div>
 		{:else if loading}
-			<EduStateCard>{$i18n.t('Loading classrooms...')}</EduStateCard>
+			<div class={RW_STATE_MUTED}>{$i18n.t('Loading classrooms...')}</div>
 		{:else if classrooms.length === 0}
-			<EduCard class="text-center">
-				<div class="text-sm text-gray-500 dark:text-gray-400">
+			<div class="{RW_PAPER_SHEET} px-6 py-10 text-center">
+				<div class="text-sm text-[#647084] dark:text-gray-400">
 					{$i18n.t('Create a classroom, then share its invite code with your students.')}
 				</div>
-				<EduButton variant="primary" class="mt-4" on:click={() => (showCreate = true)}>
+				<button type="button" class="{RW_BTN_PRIMARY} mt-4" on:click={() => (showCreate = true)}>
 					{$i18n.t('Create Classroom')}
-				</EduButton>
-			</EduCard>
+				</button>
+			</div>
 		{:else}
-			<EduCard padding="none">
+			<div class="{RW_PAPER_SHEET} overflow-hidden">
+				<div class={RW_PANEL_HEADER}>
+					<div class="flex items-center gap-2">
+						<h2 class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+							{$i18n.t('Classrooms')}
+						</h2>
+						<span class={RW_SECTION_BADGE}>{classrooms.length}</span>
+					</div>
+					<span class="text-xs tabular-nums text-[#647084] dark:text-gray-400">
+						{$i18n.t('Students')}: {totalStudents}
+					</span>
+				</div>
 				<div class="overflow-x-auto">
 					<table class="w-full min-w-[36rem] text-sm">
-						<thead
-							class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-						>
+						<thead class={RW_TABLE_HEAD}>
 							<tr>
 								<th class="px-4 py-2.5 font-medium">{$i18n.t('Classroom')}</th>
 								<th class="px-4 py-2.5 font-medium">{$i18n.t('Invite Code')}</th>
@@ -136,14 +156,14 @@
 						<tbody>
 							{#each classrooms as item (item.classroom.id)}
 								<tr
-									class="cursor-pointer border-t border-gray-100 transition hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/60"
+									class="cursor-pointer {RW_TABLE_ROW}"
 									on:click={(event) =>
 										navigateTableRow(event, `/teacher/classrooms/${item.classroom.id}`)}
 								>
 									<td class="px-4 py-3">
 										<a
 											href={`/teacher/classrooms/${item.classroom.id}`}
-											class="font-medium text-gray-900 hover:underline dark:text-gray-100"
+											class="font-medium text-[#253448] hover:text-[#20406A] hover:underline dark:text-gray-100 dark:hover:text-sky-300"
 										>
 											{getClassroomDisplayName(item.classroom.name, t)}
 										</a>
@@ -151,7 +171,7 @@
 									<td class="px-4 py-3">
 										<button
 											type="button"
-											class="rounded-lg px-1.5 py-0.5 font-mono text-gray-700 transition hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+											class="rounded-md border border-[#E5EAF0] bg-[#FAFBFD] px-2 py-0.5 font-mono text-xs font-medium text-[#20406A] transition hover:border-[#20406A]/40 hover:bg-[#F7F3EA] dark:border-gray-700 dark:bg-gray-850 dark:text-sky-300 dark:hover:bg-gray-800"
 											title={$i18n.t('Copy Code')}
 											on:click|stopPropagation={() =>
 												copyText(item.classroom.invite_code, t('Invite code copied.'))}
@@ -159,8 +179,12 @@
 											{item.classroom.invite_code}
 										</button>
 									</td>
-									<td class="px-4 py-3 text-right tabular-nums">{item.student_count}</td>
-									<td class="px-4 py-3 text-right tabular-nums">{item.assignment_count}</td>
+									<td class="px-4 py-3 text-right tabular-nums text-[#253448] dark:text-gray-200">
+										{item.student_count}
+									</td>
+									<td class="px-4 py-3 text-right tabular-nums text-[#253448] dark:text-gray-200">
+										{item.assignment_count}
+									</td>
 									<td class="px-2 py-3 text-right">
 										<EduActionMenu items={menuItems(item.classroom)} />
 									</td>
@@ -169,30 +193,33 @@
 						</tbody>
 					</table>
 				</div>
-			</EduCard>
+			</div>
 		{/if}
 	</div>
 
 	<Modal bind:show={showCreate} size="sm" title={$i18n.t('Create Classroom')} busy={creating}>
 		<form id="create-classroom-form" on:submit|preventDefault={submitCreateClassroom}>
 			<label class="block">
-				<span class="mb-2 block text-sm font-medium">{$i18n.t('Classroom name')}</span>
+				<span class="mb-1.5 {RW_LABEL}">{$i18n.t('Classroom name')}</span>
 				<!-- svelte-ignore a11y-autofocus -->
 				<input
 					bind:value={classroomName}
 					autofocus
-					class="w-full {EDU_FIELD_CLASS}"
+					class="w-full {RW_FIELD}"
 					placeholder={$i18n.t('Example: Writing and Communication, 2025 Section 2')}
 				/>
 			</label>
 		</form>
 		<svelte:fragment slot="footer">
-			<EduButton disabled={creating} on:click={() => (showCreate = false)}
-				>{$i18n.t('Cancel')}</EduButton
+			<button
+				type="button"
+				class={RW_BTN_SECONDARY}
+				disabled={creating}
+				on:click={() => (showCreate = false)}>{$i18n.t('Cancel')}</button
 			>
-			<EduButton variant="primary" type="submit" form="create-classroom-form" disabled={creating}>
+			<button type="submit" form="create-classroom-form" class={RW_BTN_PRIMARY} disabled={creating}>
 				{creating ? $i18n.t('Creating...') : $i18n.t('Create Classroom')}
-			</EduButton>
+			</button>
 		</svelte:fragment>
 	</Modal>
 </TeacherPageShell>

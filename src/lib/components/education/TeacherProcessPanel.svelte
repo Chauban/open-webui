@@ -17,10 +17,15 @@
 	} from '$lib/utils/process-review';
 	import { formatEpochTime, resolveErrorMessage } from '$lib/utils/education';
 	import { THINKING_SETTING_TEXT } from '$lib/utils/ai-steps';
-	import EduButton from './EduButton.svelte';
 	import DisclosureChevron from '$lib/components/common/DisclosureChevron.svelte';
 	import { disclosureDuration } from '$lib/utils/disclosure';
-	import { EDU_FILTER_FIELD_CLASS } from './styles';
+	import {
+		RW_BTN_SECONDARY,
+		RW_FILTER_FIELD,
+		RW_LINK,
+		rwChoiceClass,
+		rwSegmentTab
+	} from './authoring-styles';
 	const i18n = getContext<Writable<I18nType>>('i18n');
 	const t = (key: string, options?: Record<string, unknown>) => get(i18n).t(key, options);
 	export let submissionId: string;
@@ -178,37 +183,41 @@
 </script>
 
 <section aria-label={$i18n.t('写作过程浏览器')}>
-	<div class="mb-3 flex flex-wrap gap-2">
-		<EduButton
-			size="sm"
-			variant={state.mode === 'process' ? 'primary' : 'secondary'}
-			on:click={() => setMode('process')}>{$i18n.t('过程回放')}</EduButton
+	<div
+		class="mb-3 inline-flex rounded-lg border border-[#DCE2E9] bg-[#F7F3EA]/75 p-0.5 dark:border-gray-700 dark:bg-gray-850"
+	>
+		<button
+			type="button"
+			class={rwSegmentTab(state.mode === 'process')}
+			on:click={() => setMode('process')}>{$i18n.t('过程回放')}</button
 		>
-		<EduButton
-			size="sm"
-			variant={state.mode === 'compare' ? 'primary' : 'secondary'}
+		<button
+			type="button"
+			class={rwSegmentTab(state.mode === 'compare')}
 			disabled={!catalog}
-			on:click={() => setMode('compare')}>{$i18n.t('版本对照')}</EduButton
+			on:click={() => setMode('compare')}>{$i18n.t('版本对照')}</button
 		>
 	</div>
-	<p class="mb-3 text-xs leading-5 text-gray-500">
+	<p class="mb-3 text-xs leading-5 text-[#647084] dark:text-gray-400">
 		{$i18n.t(
 			'点击记录，左侧查看对应稿件或修改。只展示本次提交保留的内容，不自动判断是否采纳建议。'
 		)}
 	</p>
-	{#if loading}<p class="text-sm text-gray-500" role="status">{$i18n.t('Loading...')}</p>{/if}
+	{#if loading}<p class="text-sm text-[#647084]" role="status">{$i18n.t('Loading...')}</p>{/if}
 	{#if error}<p class="text-sm text-red-600" role="alert">{error}</p>
-		<EduButton size="sm" on:click={ensureCatalog}>{$i18n.t('Retry')}</EduButton>{/if}
+		<button type="button" class={RW_BTN_SECONDARY} on:click={ensureCatalog}
+			>{$i18n.t('Retry')}</button
+		>{/if}
 	{#if catalog}
-		{#if catalog.round_no > 1}<p class="mb-3 text-xs text-gray-500">
+		{#if catalog.round_no > 1}<p class="mb-3 text-xs text-[#647084]">
 				{$i18n.t('中间保存版本来自本轮；更早的详细过程请切换提交轮次查看。')}
 			</p>{/if}
 		{#if state.mode === 'compare'}
 			<div class="grid gap-3 sm:grid-cols-2">
-				<label class="text-xs text-gray-500"
+				<label class="text-xs font-medium text-[#4A596D] dark:text-gray-300"
 					>{$i18n.t('起点稿件')}<select
 						aria-label={$i18n.t('起点稿件')}
-						class="mt-1 w-full {EDU_FILTER_FIELD_CLASS}"
+						class="mt-1 w-full {RW_FILTER_FIELD}"
 						bind:value={state.beforeId}
 						on:change={compare}
 						>{#each snapshots as snapshot}<option value={snapshot.id}
@@ -218,10 +227,10 @@
 							>{/each}</select
 					></label
 				>
-				<label class="text-xs text-gray-500"
+				<label class="text-xs font-medium text-[#4A596D] dark:text-gray-300"
 					>{$i18n.t('终点稿件')}<select
 						aria-label={$i18n.t('终点稿件')}
-						class="mt-1 w-full {EDU_FILTER_FIELD_CLASS}"
+						class="mt-1 w-full {RW_FILTER_FIELD}"
 						bind:value={state.afterId}
 						on:change={compare}
 						>{#each snapshots as snapshot}<option value={snapshot.id}
@@ -233,35 +242,38 @@
 				>
 			</div>
 			<div class="my-3 flex flex-wrap gap-2">
-				<EduButton size="sm" on:click={showOverall}>{$i18n.t('从起点到提交')}</EduButton>
-				<EduButton
-					size="sm"
-					disabled={snapshots.findIndex((s) => s.id === state.afterId) <= 0}
-					on:click={() => step(-1)}>{$i18n.t('上一次修改')}</EduButton
+				<button type="button" class={RW_BTN_SECONDARY} on:click={showOverall}
+					>{$i18n.t('从起点到提交')}</button
 				>
-				<EduButton
-					size="sm"
+				<button
+					type="button"
+					class={RW_BTN_SECONDARY}
+					disabled={snapshots.findIndex((s) => s.id === state.afterId) <= 0}
+					on:click={() => step(-1)}>{$i18n.t('上一次修改')}</button
+				>
+				<button
+					type="button"
+					class={RW_BTN_SECONDARY}
 					disabled={snapshots.findIndex((s) => s.id === state.afterId) >= snapshots.length - 1}
-					on:click={() => step(1)}>{$i18n.t('下一次修改')}</EduButton
+					on:click={() => step(1)}>{$i18n.t('下一次修改')}</button
 				>
 			</div>
-			<EduButton
-				size="sm"
+			<button
+				type="button"
+				class={RW_BTN_SECONDARY}
 				on:click={() =>
 					(state = {
 						...state,
 						mode: 'process',
 						filter: 'conversation',
 						range: { beforeId: state.beforeId, afterId: state.afterId }
-					})}>{$i18n.t('看这期间的交流')}</EduButton
+					})}>{$i18n.t('看这期间的交流')}</button
 			>
 		{:else}
-			<div class="mb-3 flex flex-wrap gap-2">
+			<div class="mb-3 flex flex-wrap gap-1.5">
 				{#each [{ key: 'all', label: '全部' }, { key: 'conversation', label: '只看对话' }, { key: 'changes', label: '只看修改' }] as filter}<button
 						type="button"
-						class="rounded-full px-3 py-1 text-xs {state.filter === filter.key
-							? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'
-							: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'}"
+						class={rwChoiceClass(state.filter === filter.key, true)}
 						aria-pressed={state.filter === filter.key}
 						on:click={() =>
 							(state = {
@@ -271,34 +283,35 @@
 							})}>{$i18n.t(filter.label)}</button
 					>{/each}
 			</div>
-			{#if state.range}<p class="mb-3 text-xs text-gray-500">
+			{#if state.range}<p class="mb-3 text-xs text-[#647084]">
 					{$i18n.t('已按所选稿件的时间范围筛选交流。')}
-					<button
-						class="underline"
-						type="button"
-						on:click={() => (state = { ...state, range: null })}>{$i18n.t('查看全部过程')}</button
+					<button class={RW_LINK} type="button" on:click={() => (state = { ...state, range: null })}
+						>{$i18n.t('查看全部过程')}</button
 					>
 				</p>{/if}
 		{/if}
-		{#if hiddenCount > 0}<label class="my-3 flex items-center gap-2 text-xs text-gray-500"
-				><input type="checkbox" bind:checked={state.showAutosaves} />{$i18n.t(
-					'显示中间自动保存版本'
-				)}（{hiddenCount}）</label
+		{#if hiddenCount > 0}<label class="my-3 flex items-center gap-2 text-xs text-[#647084]"
+				><input
+					type="checkbox"
+					class="accent-[#20406A] dark:accent-sky-400"
+					bind:checked={state.showAutosaves}
+				/>{$i18n.t('显示中间自动保存版本')}（{hiddenCount}）</label
 			>{/if}
 		{#if state.mode === 'process'}
-			<div class="space-y-3" role="list">
+			<div class="space-y-2.5" role="list">
 				{#each rows as row (row.key)}
 					<article
 						role="listitem"
-						class="rounded-xl border p-3 text-sm {state.selectedKey === row.key
-							? 'border-sky-400 bg-sky-50 dark:bg-sky-950/30'
-							: 'border-gray-200 dark:border-gray-700'}"
+						class="rounded-lg border p-3 text-sm transition {state.selectedKey === row.key
+							? 'border-[#20406A] bg-[#20406A]/5 dark:border-sky-400 dark:bg-sky-950/30'
+							: 'border-[#E5EAF0] bg-[#FAFBFD] dark:border-gray-700 dark:bg-gray-850/60'}"
 					>
 						{#if row.event}
-							<div class="mb-2 flex items-center justify-between gap-2 text-xs text-gray-500">
-								<strong>{row.event.meta}</strong><span>{formatEpochTime(row.time)}</span>
+							<div class="mb-2 flex items-center justify-between gap-2 text-xs text-[#647084]">
+								<strong class="text-[#253448] dark:text-gray-200">{row.event.meta}</strong>
+								<span>{formatEpochTime(row.time)}</span>
 							</div>
-							{#if row.event.role === 'assistant'}<p class="mb-2 text-xs text-gray-500">
+							{#if row.event.role === 'assistant'}<p class="mb-2 text-xs text-[#647084]">
 									<span class="break-words"
 										>{$i18n.t('Model: {{model}}', {
 											model: row.event.model_id ?? $i18n.t('Model not recorded')
@@ -323,13 +336,13 @@
 							<div class="mt-2 flex flex-wrap gap-3 text-xs">
 								{#if catalog.event_snapshots[row.key]}<button
 										type="button"
-										class="underline underline-offset-4"
+										class="{RW_LINK} underline-offset-4"
 										aria-label={`${$i18n.t('查看稿件：')}${row.event.meta}`}
 										on:click={() => selectEvent(row.event!)}>{$i18n.t('查看对应稿件')}</button
 									>{/if}
 								{#if row.event.label.length > 180}<button
 										type="button"
-										class="text-gray-500 underline"
+										class="text-[#647084] underline hover:text-[#20406A]"
 										aria-expanded={state.expanded.includes(row.key)}
 										on:click={() => toggle(row.key)}
 										>{$i18n.t(state.expanded.includes(row.key) ? 'Collapse' : 'Expand full text')}
@@ -343,11 +356,13 @@
 								data-testid={`process-snapshot-${row.snapshot.id}`}
 								on:click={() => selectChange(row.snapshot!.id)}
 							>
-								<span class="font-medium">{snapshotLabel(row.snapshot, t)}</span>
-								<span class="ml-2 text-xs text-gray-500"
+								<span class="font-medium text-[#253448] dark:text-gray-100"
+									>{snapshotLabel(row.snapshot, t)}</span
+								>
+								<span class="ml-2 text-xs text-[#647084]"
 									>{row.time ? formatEpochTime(row.time) : ''}</span
 								>
-								<span class="mt-1 block text-xs text-gray-500"
+								<span class="mt-1 block text-xs text-[#647084]"
 									>{row.snapshot.used_by_ai
 										? $i18n.t('曾提供给 AI 阅读')
 										: $i18n.t('查看这一步的变化')}</span

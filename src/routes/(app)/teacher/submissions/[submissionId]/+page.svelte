@@ -56,9 +56,19 @@
 	} from '$lib/utils/education';
 	import LoadingState from '$lib/components/education/LoadingState.svelte';
 	import EduBadge from '$lib/components/education/EduBadge.svelte';
-	import EduButton from '$lib/components/education/EduButton.svelte';
-	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
 	import EduDateTimeField from '$lib/components/education/EduDateTimeField.svelte';
+	import {
+		RW_BTN_PRIMARY,
+		RW_BTN_SECONDARY,
+		RW_FIELD,
+		RW_FIELD_SM,
+		RW_LINK,
+		RW_PAPER_SHEET,
+		RW_STATE_ERROR,
+		RW_SUBCARD,
+		RW_WARM_STRIP,
+		rwSegmentTab
+	} from '$lib/components/education/authoring-styles';
 	import { THINKING_SETTING_TEXT } from '$lib/utils/ai-steps';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
@@ -788,18 +798,22 @@
 >
 	<svelte:fragment slot="nav-actions">
 		{#if loaded && detail}
-			<EduButton
+			<button
+				type="button"
+				class={RW_BTN_SECONDARY}
 				disabled={!prevPendingId}
 				on:click={() => prevPendingId && goto(`/teacher/submissions/${prevPendingId}`)}
 			>
 				&larr; {$i18n.t('Previous pending')}
-			</EduButton>
-			<EduButton
+			</button>
+			<button
+				type="button"
+				class={RW_BTN_SECONDARY}
 				disabled={!nextPendingId}
 				on:click={() => nextPendingId && goto(`/teacher/submissions/${nextPendingId}`)}
 			>
 				{$i18n.t('Next pending')} &rarr;
-			</EduButton>
+			</button>
 		{/if}
 	</svelte:fragment>
 
@@ -808,7 +822,7 @@
 		<div class="flex flex-col lg:h-full lg:overflow-hidden">
 			{#if conflictDraft}
 				<section
-					class="mb-3 shrink-0 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-gray-850"
+					class="mx-4 mt-3 shrink-0 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-gray-850"
 				>
 					<p>{$i18n.t('稿件或评阅已更新，你的批改草稿已保留供参考。请重新核对后保存。')}</p>
 					<details class="my-2">
@@ -837,15 +851,15 @@
 				同时充当原文高亮的图例。
 			-->
 			<div
-				class="shrink-0 space-y-2 border-b border-gray-100 bg-white px-6 py-3 dark:border-gray-800 dark:bg-gray-850"
+				class="shrink-0 space-y-2 border-b border-[#DCE2E9] bg-white/95 px-6 py-2.5 dark:border-gray-800 dark:bg-gray-900"
 			>
-				<div class="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+				<div class="flex flex-wrap items-center gap-2 text-xs text-[#4A596D] dark:text-gray-400">
 					<span
-						class="rounded-full px-2.5 py-0.5 {reviewStatus === 'reviewed'
+						class="rounded-full px-2.5 py-0.5 font-medium {reviewStatus === 'reviewed'
 							? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
 							: reviewStatus === 'returned'
 								? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-								: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'}"
+								: 'bg-[#F7F3EA] text-[#4A596D] dark:bg-gray-800 dark:text-gray-300'}"
 					>
 						{$i18n.t(
 							reviewStatusOptions.find((o) => o.value === reviewStatus)?.label ?? 'Pending Review'
@@ -869,9 +883,10 @@
 						{#each detail.rounds as round}
 							<a
 								href={`/teacher/submissions/${round.submission_id}`}
-								class="rounded-lg border px-2 py-0.5 {round.submission_id === detail.submission.id
-									? 'border-gray-900 bg-gray-900 text-white dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900'
-									: 'border-gray-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800'}"
+								class="rounded-md border px-2 py-0.5 transition {round.submission_id ===
+								detail.submission.id
+									? 'border-[#20406A] bg-[#20406A] text-white dark:border-sky-400 dark:bg-sky-500 dark:text-gray-950'
+									: 'border-[#DCE2E9] hover:border-[#20406A]/50 hover:bg-[#FAF8F4] dark:border-gray-700 dark:hover:bg-gray-800'}"
 							>
 								{$i18n.t('Round {{round}}', { round: round.round_no })}{#if !round.is_current}<span
 										class="opacity-60"
@@ -894,7 +909,7 @@
 					<!-- 修订初稿:和初稿比改了多少。只是提示，不是判定，所以用灰色。 -->
 					{#if isReviseDraft && draftDiffData?.has_baseline}
 						<span
-							class="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+							class="inline-flex items-center rounded-full border border-[#DCE2E9] bg-[#FAFBFD] px-2.5 py-0.5 text-[#4A596D] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
 						>
 							{draftDiffData.same_as_draft
 								? $i18n.t('Same as first draft')
@@ -911,7 +926,7 @@
 				</div>
 
 				<div>
-					<div class="flex h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+					<div class="flex h-2 overflow-hidden rounded-full bg-[#EEF1F5] dark:bg-gray-800">
 						{#each sourceSegments as segment}
 							{#if segment.chars > 0}
 								<div
@@ -923,17 +938,17 @@
 						{/each}
 					</div>
 					<div
-						class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-400"
+						class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#647084] dark:text-gray-400"
 					>
 						{#each sourceSegments as segment}
 							<span class="inline-flex items-center gap-1.5">
 								<span class="inline-block size-2.5 rounded {segment.swatch}"></span>
 								{$i18n.t(segment.label)}
-								<span class="tabular-nums text-gray-900 dark:text-gray-100">{segment.chars}</span>
-								<span class="tabular-nums text-gray-400">({segment.percent}%)</span>
+								<span class="tabular-nums text-[#253448] dark:text-gray-100">{segment.chars}</span>
+								<span class="tabular-nums text-[#647084]">({segment.percent}%)</span>
 							</span>
 						{/each}
-						<span class="text-gray-400">
+						<span class="text-[#647084]">
 							{$i18n.t('Total characters')}
 							{reviewOverview.totalChars} · {$i18n.t('Prompts')}
 							{reviewOverview.promptCount} · {$i18n.t('Versions')}
@@ -946,47 +961,50 @@
 
 			<!-- ── Main two-column body ── -->
 			<div
-				class="grid grid-cols-1 gap-3 p-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden lg:grid-cols-[1.2fr_0.8fr]"
+				class="grid grid-cols-1 gap-3.5 p-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden lg:grid-cols-[1.22fr_0.78fr]"
 			>
 				<!-- LEFT: Article panel (internal scroll) -->
-				<div
-					bind:this={documentPanel}
-					class="flex flex-col overflow-hidden rounded-3xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850"
-				>
+				<div bind:this={documentPanel} class="{RW_PAPER_SHEET} flex flex-col overflow-hidden">
 					<!-- Article header (fixed) -->
-					<div class="shrink-0 border-b border-gray-100 dark:border-gray-800 px-6 pt-5 pb-4">
+					<div class="shrink-0 border-b border-[#E5EAF0] px-5 py-3 dark:border-gray-800">
 						<div class="flex flex-wrap items-center justify-between gap-2">
-							<div class="flex flex-wrap gap-2 text-sm">
-								<EduButton
-									size="sm"
-									variant={docView === 'final' ? 'primary' : 'secondary'}
-									on:click={() => (docView = 'final')}>{$i18n.t('Final Submission')}</EduButton
+							<div
+								class="inline-flex flex-wrap gap-0.5 rounded-lg border border-[#DCE2E9] bg-[#F7F3EA]/75 p-0.5 dark:border-gray-700 dark:bg-gray-850"
+							>
+								<button
+									type="button"
+									class={rwSegmentTab(docView === 'final')}
+									on:click={() => (docView = 'final')}>{$i18n.t('Final Submission')}</button
 								>
-								<EduButton
-									size="sm"
-									variant={overallSelected ? 'primary' : 'secondary'}
+								<button
+									type="button"
+									class={rwSegmentTab(overallSelected)}
 									on:click={() => openWritingProcess(true)}
-									>{$i18n.t(isReviseDraft ? 'First draft → final' : '从起点到提交')}</EduButton
+									>{$i18n.t(isReviseDraft ? 'First draft → final' : '从起点到提交')}</button
 								>
-								{#if processInspection && !overallSelected}<EduButton
-										size="sm"
-										variant={docView === 'process' ? 'primary' : 'secondary'}
-										on:click={() => (docView = 'process')}>{$i18n.t('当前过程稿件')}</EduButton
-									>{/if}
-								{#if docView === 'process'}<span class="lg:hidden"
-										><EduButton size="sm" on:click={() => openWritingProcess()}
-											>{$i18n.t('回到过程记录')}</EduButton
-										></span
-									>{/if}
+								{#if processInspection && !overallSelected}
+									<button
+										type="button"
+										class={rwSegmentTab(docView === 'process')}
+										on:click={() => (docView = 'process')}>{$i18n.t('当前过程稿件')}</button
+									>
+								{/if}
+								{#if docView === 'process'}
+									<button
+										type="button"
+										class="lg:hidden {rwSegmentTab(false)}"
+										on:click={() => openWritingProcess()}>{$i18n.t('回到过程记录')}</button
+									>
+								{/if}
 							</div>
 							{#if docView === 'final'}
 								<label
-									class="flex cursor-pointer items-center gap-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
+									class="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#4A596D] transition hover:text-[#20406A] dark:text-gray-400 dark:hover:text-gray-200"
 								>
 									<input
 										type="checkbox"
 										bind:checked={highlight}
-										class="accent-black dark:accent-white"
+										class="accent-[#20406A] dark:accent-sky-400"
 									/>
 									{$i18n.t('Highlight sources')}
 								</label>
@@ -994,7 +1012,7 @@
 						</div>
 					</div>
 					<!-- Article body (scrollable) -->
-					<div class="px-6 py-5 lg:flex-1 lg:overflow-y-auto">
+					<div class="px-5 py-4 lg:flex-1 lg:overflow-y-auto">
 						<div class="mb-3">
 							<WordDownloadButton
 								submissionId={detail?.submission?.id}
@@ -1005,7 +1023,9 @@
 								submissionId={detail?.submission?.id}
 							/>
 						</div>
-						<div class="rounded-2xl bg-stone-50 dark:bg-gray-900 p-5">
+						<div
+							class="rounded-lg border border-[#E5DEC9]/70 bg-[#FAF8F4]/75 p-5 dark:border-gray-800 dark:bg-gray-950/60"
+						>
 							{#if docView === 'process'}
 								<ProcessDraftView
 									submissionId={detail?.submission?.id}
@@ -1034,19 +1054,17 @@
 				</div>
 
 				<!-- RIGHT: Tabbed review panel (internal scroll) -->
-				<div
-					class="flex flex-col overflow-hidden rounded-3xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850"
-				>
+				<div class="{RW_PAPER_SHEET} flex flex-col overflow-hidden">
 					<!-- Tab bar -->
 					<div
-						class="shrink-0 flex items-end gap-0.5 border-b border-gray-100 dark:border-gray-800 px-5 pt-4"
+						class="flex shrink-0 items-end gap-0.5 border-b border-[#E5EAF0] px-5 pt-3 dark:border-gray-800"
 					>
 						{#each [{ key: 'review' as const, label: t('Grading') }, { key: 'analysis' as const, label: t('Analysis') }, { key: 'reflection' as const, label: t('Reflection & Versions') }] as tab}
 							<button
-								class="relative px-4 pb-3 text-sm font-medium transition-colors {activeTab ===
+								class="relative px-3.5 pb-2.5 text-sm font-medium transition-colors {activeTab ===
 								tab.key
-									? 'text-gray-950 dark:text-gray-100'
-									: 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'}"
+									? 'text-[#20406A] dark:text-sky-300'
+									: 'text-[#647084] hover:text-[#253448] dark:hover:text-gray-300'}"
 								on:click={() => {
 									activeTab = tab.key;
 									if (tab.key === 'review') docView = 'final';
@@ -1056,7 +1074,7 @@
 								{tab.label}
 								{#if activeTab === tab.key}
 									<span
-										class="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-black dark:bg-gray-100"
+										class="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-[#20406A] dark:bg-sky-400"
 									></span>
 								{/if}
 							</button>
@@ -1068,12 +1086,12 @@
 						<!-- ── 评分 tab ── -->
 						{#if activeTab === 'review'}
 							<div class="space-y-4 p-5">
-								<EduButton variant="link" on:click={() => openWritingProcess()}
-									>{$i18n.t('查看写作过程')}</EduButton
+								<button type="button" class={RW_LINK} on:click={() => openWritingProcess()}
+									>{$i18n.t('查看写作过程')}</button
 								>
 								{#if isHistoricalRound}
 									<div
-										class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-700 dark:text-amber-300"
+										class="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300"
 									>
 										{$i18n.t('Historical round, read-only')}
 									</div>
@@ -1082,23 +1100,25 @@
 								{#if detail.assignment.scoring_mode === 'dimensions'}
 									<!-- Rubric: pick a score per criterion; the total below is derived -->
 									<div>
-										<div class="mb-1.5 text-xs font-medium text-gray-400">
+										<div class="mb-1.5 text-xs font-medium text-[#4A596D] dark:text-gray-400">
 											{$i18n.t('Rubric')}
 										</div>
 										<div
-											class="divide-y divide-gray-100 dark:divide-gray-800 rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden"
+											class="divide-y divide-[#EEF1F5] overflow-hidden rounded-lg border border-[#DCE2E9] dark:divide-gray-800 dark:border-gray-800"
 										>
 											{#each rubricCriteria as criterion}
 												<div
-													class="flex items-center gap-3 px-4 py-3 bg-white dark:bg-gray-850 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+													class="flex items-center gap-3 bg-white px-4 py-3 transition-colors hover:bg-[#FAF8F4]/70 dark:bg-gray-900 dark:hover:bg-gray-800"
 												>
-													<div class="flex-1 min-w-0">
-														<div class="text-sm text-gray-700 dark:text-gray-300">
-															{criterion.label} / {criterion.max_score}
+													<div class="min-w-0 flex-1">
+														<div class="text-sm font-medium text-[#253448] dark:text-gray-200">
+															{criterion.label}
+															<span class="font-normal text-[#647084]">/ {criterion.max_score}</span
+															>
 														</div>
 														{#if firstReadByKey[criterion.key]}
 															{@const firstRead = firstReadByKey[criterion.key]}
-															<div class="mt-0.5 text-[11px] text-gray-400">
+															<div class="mt-0.5 text-[11px] text-[#647084]">
 																{firstRead.follow_up_at && !firstRead.is_blocking
 																	? $i18n.t('Follow-up read')
 																	: $i18n.t('First read-through')}: {$i18n.t(
@@ -1124,7 +1144,7 @@
 																[criterion.key]: event.currentTarget.value
 															})}
 														disabled={isHistoricalRound}
-														class="w-24 rounded-xl border border-gray-200 dark:border-gray-800 dark:bg-gray-850 py-1.5 pl-3 pr-8 text-right text-sm outline-none focus:border-gray-400 transition-colors disabled:opacity-50"
+														class="w-24 text-right {RW_FIELD_SM}"
 													>
 														<option value="">—</option>
 														{#each scoreOptions(criterion.max_score) as option}
@@ -1137,8 +1157,10 @@
 									</div>
 								{/if}
 								{#if detail.review_history?.length}
-									<details class="text-xs text-gray-500">
-										<summary>{$i18n.t('评阅历史')}</summary>
+									<details class="text-xs text-[#647084]">
+										<summary class="cursor-pointer font-medium hover:text-[#20406A]"
+											>{$i18n.t('评阅历史')}</summary
+										>
 										{#each detail.review_history as event}
 											<p class="mt-1">
 												v{event.review_revision} · {new Date(
@@ -1155,18 +1177,16 @@
 								{/if}
 								<!-- Total score: sum of the rubric scores above, read-only -->
 								<div>
-									<div class="mb-1.5 text-xs font-medium text-gray-400">
+									<div class="mb-1.5 text-xs font-medium text-[#4A596D] dark:text-gray-400">
 										{$i18n.t('Total Score')}
 									</div>
-									<div
-										class="flex items-center justify-between gap-3 rounded-2xl border border-gray-200 dark:border-gray-800 px-4 py-3"
-									>
-										<span class="text-xs text-gray-400 dark:text-gray-500">
+									<div class="{RW_WARM_STRIP} flex items-center justify-between gap-3 px-4 py-3">
+										<span class="text-xs text-[#647084] dark:text-gray-400">
 											{#if rubricFilledCount < rubricCriteria.length}
 												{$i18n.t('Score every rubric criterion to get a total.')}
 											{/if}
 										</span>
-										<span class="shrink-0 text-gray-700 dark:text-gray-300">
+										<span class="shrink-0 text-[#15314E] dark:text-gray-200">
 											{#if detail.assignment.scoring_mode === 'total'}<input
 													aria-label={$i18n.t('Total Score')}
 													type="number"
@@ -1175,11 +1195,11 @@
 													step="1"
 													disabled={isHistoricalRound}
 													bind:value={score}
-													class="w-24 rounded-lg dark:bg-gray-800"
+													class="w-24 {RW_FIELD_SM}"
 												/>{:else}<span class="text-lg font-semibold tabular-nums"
 													>{score === '' ? '—' : score}</span
 												>{/if}
-											<span class="text-sm text-gray-400"> / {detail.assignment.score_max}</span>
+											<span class="text-sm text-[#647084]"> / {detail.assignment.score_max}</span>
 										</span>
 									</div>
 								</div>
@@ -1187,58 +1207,58 @@
 								{#if hasReflectionAnswers}
 									<!-- Reflection quality: the only source of this metric; character counts never were one -->
 									<div>
-										<div class="mb-1.5 text-xs font-medium text-gray-400">
+										<div class="mb-1.5 text-xs font-medium text-[#4A596D] dark:text-gray-400">
 											{$i18n.t('Reflection Quality')}
 										</div>
-										<div class="rounded-2xl border border-gray-200 dark:border-gray-800 px-4 py-3">
+										<div class="{RW_SUBCARD} px-4 py-3">
 											<div class="flex items-center gap-1.5">
 												{#each [1, 2, 3, 4, 5] as option}
 													<button
 														type="button"
 														disabled={isHistoricalRound}
 														on:click={() => (reflectionScore = String(option))}
-														class="h-9 flex-1 rounded-xl border text-sm font-semibold tabular-nums transition-colors disabled:opacity-50 {reflectionScore ===
+														class="h-8 flex-1 rounded-lg border text-sm font-semibold tabular-nums transition-colors disabled:opacity-50 {reflectionScore ===
 														String(option)
-															? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
-															: 'border-gray-200 text-gray-500 hover:border-gray-400 dark:border-gray-800 dark:text-gray-400'}"
+															? 'border-[#20406A] bg-[#20406A] text-white dark:border-sky-400 dark:bg-sky-500 dark:text-gray-950'
+															: 'border-[#CFD7E2] bg-white text-[#4A596D] hover:border-[#20406A]/50 dark:border-gray-700 dark:bg-gray-850 dark:text-gray-300'}"
 													>
 														{option}
 													</button>
 												{/each}
 											</div>
-											<p class="mt-2 text-xs text-gray-400 dark:text-gray-500">
+											<p class="mt-2 text-xs text-[#647084] dark:text-gray-400">
 												{$i18n.t(
 													'Rate how well the reflection names what the student actually did and judged. 1 = perfunctory, 5 = specific and self-aware.'
 												)}
 											</p>
 										</div>
 									</div>
-								{:else}<p class="text-xs text-gray-500">
+								{:else}<p class="text-xs text-[#647084]">
 										{$i18n.t('反思质量：不适用（本轮没有反思回答）')}
 									</p>{/if}
 								<!-- Prompt quality: replaces counting prompts, which only rewarded asking more -->
 								{#if hasRoundPrompts}
 									<div>
-										<div class="mb-1.5 text-xs font-medium text-gray-400">
+										<div class="mb-1.5 text-xs font-medium text-[#4A596D] dark:text-gray-400">
 											{$i18n.t('Prompt Quality')}
 										</div>
-										<div class="rounded-2xl border border-gray-200 dark:border-gray-800 px-4 py-3">
+										<div class="{RW_SUBCARD} px-4 py-3">
 											<div class="flex items-center gap-1.5">
 												{#each [1, 2, 3, 4, 5] as option}
 													<button
 														type="button"
 														disabled={isHistoricalRound}
 														on:click={() => (promptScore = String(option))}
-														class="h-9 flex-1 rounded-xl border text-sm font-semibold tabular-nums transition-colors disabled:opacity-50 {promptScore ===
+														class="h-8 flex-1 rounded-lg border text-sm font-semibold tabular-nums transition-colors disabled:opacity-50 {promptScore ===
 														String(option)
-															? 'border-gray-900 bg-gray-900 text-white dark:border-white dark:bg-white dark:text-gray-900'
-															: 'border-gray-200 text-gray-500 hover:border-gray-400 dark:border-gray-800 dark:text-gray-400'}"
+															? 'border-[#20406A] bg-[#20406A] text-white dark:border-sky-400 dark:bg-sky-500 dark:text-gray-950'
+															: 'border-[#CFD7E2] bg-white text-[#4A596D] hover:border-[#20406A]/50 dark:border-gray-700 dark:bg-gray-850 dark:text-gray-300'}"
 													>
 														{option}
 													</button>
 												{/each}
 											</div>
-											<p class="mt-2 text-xs text-gray-400 dark:text-gray-500">
+											<p class="mt-2 text-xs text-[#647084] dark:text-gray-400">
 												{$i18n.t(
 													'Rate how the student questioned the AI this round, not how often. 1 = asked it to write for them, 5 = specific questions that pushed their own thinking.'
 												)}
@@ -1246,7 +1266,7 @@
 										</div>
 									</div>
 								{:else}
-									<p class="text-xs text-gray-500">
+									<p class="text-xs text-[#647084]">
 										{$i18n.t('提问质量：不适用（本轮没有学生提问）')}
 									</p>
 								{/if}
@@ -1255,7 +1275,7 @@
 								<div>
 									<label
 										for="review-overall-comment"
-										class="mb-1.5 block text-xs font-medium text-gray-400"
+										class="mb-1.5 block text-xs font-medium text-[#4A596D] dark:text-gray-400"
 									>
 										{$i18n.t('Overall Comment')}
 									</label>
@@ -1263,7 +1283,7 @@
 										id="review-overall-comment"
 										bind:value={overallComment}
 										disabled={isHistoricalRound}
-										class="min-h-24 w-full resize-none rounded-2xl border border-gray-200 dark:border-gray-800 px-4 py-3 text-sm outline-none focus:border-gray-400 transition-colors disabled:opacity-50"
+										class="min-h-24 w-full resize-none {RW_FIELD}"
 										placeholder={$i18n.t('Overall Comment')}
 									></textarea>
 								</div>
@@ -1273,10 +1293,11 @@
 									「存草稿」不改状态。退回是另一条路,点开才出现退回意见和重交截止,
 									此前这两栏无论退不退回都常驻,占掉半屏。
 								-->
-								<div class="space-y-3 border-t border-gray-100 pt-4 dark:border-gray-800">
+								<div class="space-y-3 border-t border-[#E5EAF0] pt-4 dark:border-gray-800">
 									<div class="flex flex-wrap items-center gap-2">
-										<EduButton
-											variant="primary"
+										<button
+											type="button"
+											class={RW_BTN_PRIMARY}
 											disabled={saving || isHistoricalRound}
 											on:click={saveReviewAndNext}
 										>
@@ -1285,17 +1306,20 @@
 												: nextPendingId && nextPendingId !== submissionId
 													? $i18n.t('Mark Reviewed & Next')
 													: $i18n.t('Mark Reviewed')}
-										</EduButton>
+										</button>
 										{#if nextPendingId && nextPendingId !== submissionId}
-											<EduButton
+											<button
+												type="button"
+												class={RW_BTN_SECONDARY}
 												disabled={saving || isHistoricalRound}
 												on:click={() => saveReview('reviewed')}
 											>
 												{$i18n.t('Mark Reviewed & Stay')}
-											</EduButton>
+											</button>
 										{/if}
-										<EduButton
-											variant="link"
+										<button
+											type="button"
+											class={RW_LINK}
 											disabled={saving || isHistoricalRound}
 											on:click={() =>
 												saveReview(
@@ -1307,9 +1331,9 @@
 												)}
 										>
 											{$i18n.t(reviewStatus === 'pending' ? 'Save Draft' : '保存更正')}
-										</EduButton>
+										</button>
 										{#if lastSavedStr}
-											<span class="ml-auto text-xs text-gray-400">
+											<span class="ml-auto text-xs text-[#647084]">
 												{$i18n.t('Last saved at {{time}}', { time: lastSavedStr })}
 											</span>
 										{/if}
@@ -1317,7 +1341,7 @@
 
 									<!-- 退回重写由管理员按实例开关；关着时批完即结束，学生直接看批改结果。 -->
 									{#if $config?.features?.enable_education_return}
-										<div class="rounded-2xl border border-amber-200 dark:border-amber-900/60">
+										<div class="rounded-lg border border-amber-200 dark:border-amber-900/60">
 											<button
 												type="button"
 												class="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm font-medium text-amber-800 dark:text-amber-300"
@@ -1331,12 +1355,12 @@
 											{#if returnMode}
 												<div transition:disclosureSlide>
 													<div
-														class="space-y-4 border-t border-amber-100 px-4 pb-4 pt-3 dark:border-amber-900/60"
+														class="space-y-3.5 border-t border-amber-100 px-4 pb-4 pt-3 dark:border-amber-900/60"
 													>
 														<div>
 															<label
 																for="review-returned-comment"
-																class="mb-1.5 block text-xs font-medium text-gray-400"
+																class="mb-1.5 block text-xs font-medium text-[#4A596D] dark:text-gray-400"
 															>
 																{$i18n.t('Returned Comment')}
 															</label>
@@ -1344,7 +1368,7 @@
 																id="review-returned-comment"
 																bind:value={returnedComment}
 																disabled={isHistoricalRound}
-																class="min-h-20 w-full resize-none rounded-2xl border border-gray-200 dark:border-gray-800 px-4 py-3 text-sm outline-none focus:border-gray-400 transition-colors disabled:opacity-50"
+																class="min-h-20 w-full resize-none {RW_FIELD}"
 																placeholder={$i18n.t('Returned Comment')}
 															></textarea>
 														</div>
@@ -1356,16 +1380,16 @@
 												-->
 														{#if detail?.assignment?.challenge_enabled}
 															<label
-																class="flex cursor-pointer items-start gap-2 rounded-2xl bg-gray-50 px-4 py-3 dark:bg-gray-800"
+																class="{RW_SUBCARD} flex cursor-pointer items-start gap-2 px-3.5 py-2.5"
 															>
 																<input
 																	type="checkbox"
-																	class="mt-0.5 size-3.5 shrink-0 accent-black dark:accent-gray-100"
+																	class="mt-0.5 size-3.5 shrink-0 accent-[#20406A] dark:accent-sky-400"
 																	bind:checked={challengeFollowup}
 																	disabled={isHistoricalRound}
 																/>
 																<span
-																	class="text-xs leading-relaxed text-gray-700 dark:text-gray-200"
+																	class="text-xs leading-relaxed text-[#253448] dark:text-gray-200"
 																>
 																	{$i18n.t('Have the reader follow up on this comment next round')}
 																</span>
@@ -1374,19 +1398,21 @@
 
 														<!-- Resubmit due at (required when returning for revision) -->
 														<div>
-															<div class="mb-1.5 block text-xs font-medium text-gray-400">
+															<div
+																class="mb-1.5 block text-xs font-medium text-[#4A596D] dark:text-gray-400"
+															>
 																{$i18n.t('Resubmit before')}
 															</div>
 															<EduDateTimeField
 																bind:value={resubmitDueLocal}
 																disabled={isHistoricalRound}
-																className="w-full rounded-2xl border border-gray-200 dark:border-gray-800 px-4 py-3 text-sm outline-none focus:border-gray-400 transition-colors disabled:opacity-50"
+																className="w-full {RW_FIELD}"
 															/>
 														</div>
 
 														<div class="flex justify-end">
 															<button
-																class="rounded-full bg-amber-600 px-4 py-2 text-sm text-white transition-colors hover:bg-amber-700 disabled:opacity-60"
+																class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-60"
 																disabled={saving || isHistoricalRound}
 																on:click={() => saveReview('returned')}
 															>
@@ -1411,32 +1437,35 @@
 								<!-- Segments -->
 								<div>
 									<div class="mb-3 flex items-center justify-between">
-										<div class="text-sm font-semibold text-gray-950 dark:text-gray-100">
+										<div class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
 											{$i18n.t('Segment Details')}
 										</div>
-										<EduButton size="sm" disabled={recomputing} on:click={recomputeAnalysis}>
+										<button
+											type="button"
+											class={RW_BTN_SECONDARY}
+											disabled={recomputing}
+											on:click={recomputeAnalysis}
+										>
 											{recomputing ? $i18n.t('Recomputing...') : $i18n.t('Recompute Analysis')}
-										</EduButton>
+										</button>
 									</div>
 									{#if analysisSegments.length === 0}
-										<div
-											class="rounded-2xl bg-gray-50 dark:bg-gray-800 px-4 py-4 text-sm text-gray-400"
-										>
+										<div class="{RW_SUBCARD} px-4 py-4 text-sm text-[#647084]">
 											{$i18n.t('No tracked import segments yet.')}
 										</div>
 									{:else}
 										<div class="space-y-2">
 											{#each analysisSegments as segment}
 												<button
-													class="w-full rounded-2xl border px-4 py-3.5 text-left text-sm transition-colors {expandedSegmentId ===
+													class="w-full rounded-lg border px-4 py-3 text-left text-sm transition-colors {expandedSegmentId ===
 													segment.segment_id
-														? 'border-gray-900 dark:border-gray-100 bg-stone-50 dark:bg-gray-900'
-														: 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850 hover:border-gray-300 dark:hover:border-gray-600'}"
+														? 'border-[#20406A] bg-[#FAF8F4] dark:border-sky-400 dark:bg-gray-900'
+														: 'border-[#E5EAF0] bg-[#FAFBFD] hover:border-[#20406A]/45 dark:border-gray-800 dark:bg-gray-850 dark:hover:border-gray-600'}"
 													on:click={() => focusSegment(segment.segment_id)}
 												>
 													<!-- Segment header row -->
 													<div class="flex items-center justify-between gap-2">
-														<div class="font-medium text-gray-900 dark:text-gray-100">
+														<div class="font-medium text-[#253448] dark:text-gray-100">
 															{getWritingSourceLabel(segment.origin_type, t)}
 														</div>
 														<div class="flex shrink-0 items-center gap-2">
@@ -1465,48 +1494,48 @@
 
 													<!-- Preview text -->
 													<div
-														class="mt-1.5 line-clamp-2 whitespace-pre-wrap break-words text-xs text-gray-400"
+														class="mt-1.5 line-clamp-2 whitespace-pre-wrap break-words text-xs text-[#647084]"
 													>
 														{segment.content_initial}
 													</div>
 
 													<!-- Inline expanded detail -->
 													{#if expandedSegmentId === segment.segment_id}
-														<div class="mt-3 border-t border-gray-100 dark:border-gray-800 pt-3">
+														<div class="mt-3 border-t border-[#E5EAF0] pt-3 dark:border-gray-800">
 															<div class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
 																<div class="flex items-center justify-between">
-																	<span class="text-gray-400">{$i18n.t('Initial Length')}</span>
-																	<span class="font-medium text-gray-700 dark:text-gray-300"
+																	<span class="text-[#647084]">{$i18n.t('Initial Length')}</span>
+																	<span class="font-medium text-[#253448] dark:text-gray-300"
 																		>{segment.initial_length ?? 0}</span
 																	>
 																</div>
 																<div class="flex items-center justify-between">
-																	<span class="text-gray-400">{$i18n.t('Final Length')}</span>
-																	<span class="font-medium text-gray-700 dark:text-gray-300"
+																	<span class="text-[#647084]">{$i18n.t('Final Length')}</span>
+																	<span class="font-medium text-[#253448] dark:text-gray-300"
 																		>{segment.final_length ?? 0}</span
 																	>
 																</div>
 																<div class="flex items-center justify-between">
-																	<span class="text-gray-400">{$i18n.t('Retained Ratio')}</span>
-																	<span class="font-medium text-gray-700 dark:text-gray-300"
+																	<span class="text-[#647084]">{$i18n.t('Retained Ratio')}</span>
+																	<span class="font-medium text-[#253448] dark:text-gray-300"
 																		>{segment.retained_ratio ?? 0}%</span
 																	>
 																</div>
 																<div class="flex items-center justify-between">
-																	<span class="text-gray-400">{$i18n.t('Rewrite Ratio')}</span>
-																	<span class="font-medium text-gray-700 dark:text-gray-300"
+																	<span class="text-[#647084]">{$i18n.t('Rewrite Ratio')}</span>
+																	<span class="font-medium text-[#253448] dark:text-gray-300"
 																		>{segment.rewrite_ratio ?? 0}%</span
 																	>
 																</div>
 																<div class="col-span-2 flex items-center justify-between">
-																	<span class="text-gray-400">{$i18n.t('Rewrite Level')}</span>
-																	<span class="font-medium text-gray-700 dark:text-gray-300"
+																	<span class="text-[#647084]">{$i18n.t('Rewrite Level')}</span>
+																	<span class="font-medium text-[#253448] dark:text-gray-300"
 																		>{getRewriteLevelLabel(segment.rewrite_level, t)}</span
 																	>
 																</div>
 																{#if segment.suspicion_score}
 																	<div class="col-span-2 flex items-center justify-between">
-																		<span class="text-gray-400">{$i18n.t('Suspicion Score')}</span>
+																		<span class="text-[#647084]">{$i18n.t('Suspicion Score')}</span>
 																		<span class="font-medium text-rose-600 dark:text-rose-400"
 																			>{segment.suspicion_score}</span
 																		>
@@ -1515,7 +1544,7 @@
 															</div>
 															{#if segment.suspicion_reason}
 																<div
-																	class="mt-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+																	class="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
 																>
 																	{$i18n.t(segment.suspicion_reason)}
 																</div>
@@ -1532,24 +1561,22 @@
 								{#if clarifications.length > 0}
 									<div>
 										<div class="mb-3">
-											<div class="text-sm font-semibold text-gray-950 dark:text-gray-100">
+											<div class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
 												{$i18n.t('AI Clarification Questions')}
 											</div>
-											<div class="mt-0.5 text-xs text-gray-400">
+											<div class="mt-0.5 text-xs text-[#647084]">
 												{$i18n.t(
 													'Questions the AI paused to ask, and what the student answered. Recorded server-side from the chat itself.'
 												)}
 											</div>
 										</div>
 										{#if clarifications.length === 0}
-											<div
-												class="rounded-2xl bg-gray-50 dark:bg-gray-800 px-4 py-4 text-sm text-gray-400"
-											>
+											<div class="{RW_SUBCARD} px-4 py-4 text-sm text-[#647084]">
 												{$i18n.t('The AI never paused to ask this student a question.')}
 											</div>
 										{:else}
 											<div
-												class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400"
+												class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#647084] dark:text-gray-400"
 											>
 												<span>
 													{$i18n.t('Asked: {{count}}', {
@@ -1576,35 +1603,35 @@
 											</div>
 											<div class="space-y-2">
 												{#each clarifications as exchange}
-													<div class="rounded-2xl bg-gray-50 dark:bg-gray-800 px-4 py-3 text-sm">
+													<div class="{RW_SUBCARD} px-4 py-3 text-sm">
 														{#if exchange.created_at}
-															<div class="mb-1.5 text-[10px] text-gray-400 tabular-nums">
+															<div class="mb-1.5 text-[10px] text-[#647084] tabular-nums">
 																{formatEpochTime(exchange.created_at)}
 															</div>
 														{/if}
 														<div class="space-y-2.5">
 															{#each exchange.questions as question}
 																<div>
-																	<div class="text-gray-800 dark:text-gray-200">
+																	<div class="text-[#253448] dark:text-gray-200">
 																		{question.question}
 																	</div>
 																	{#if question.options.length}
-																		<div class="mt-1 text-xs text-gray-400">
+																		<div class="mt-1 text-xs text-[#647084]">
 																			{question.options.join(' / ')}
 																		</div>
 																	{/if}
 																	{#if question.answer === null}
-																		<div class="mt-1.5 text-xs text-gray-400">
+																		<div class="mt-1.5 text-xs text-[#647084]">
 																			{$i18n.t('No answer')}
 																		</div>
 																	{:else if question.answer.type === 'other'}
 																		<div
-																			class="mt-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-sm whitespace-pre-wrap break-words text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+																			class="mt-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-sm whitespace-pre-wrap break-words text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
 																		>
 																			{question.answer.text}
 																		</div>
 																	{:else}
-																		<div class="mt-1.5 text-sm text-gray-700 dark:text-gray-300">
+																		<div class="mt-1.5 text-sm text-[#253448] dark:text-gray-300">
 																			{question.answer.label}
 																		</div>
 																	{/if}
@@ -1638,7 +1665,7 @@
 								{#if detail?.submission?.round_no > 1}
 									<div class="mt-4">
 										<button
-											class="text-sm font-medium underline disabled:opacity-50"
+											class="text-sm font-medium text-[#20406A] underline disabled:opacity-50 dark:text-sky-300"
 											disabled={diffLoading}
 											on:click={loadDiff}
 										>
@@ -1648,7 +1675,7 @@
 											{#if diffData.has_previous}
 												<TextDiffBlocks blocks={diffData.blocks} />
 											{:else}
-												<div class="mt-2 text-sm text-gray-400">
+												<div class="mt-2 text-sm text-[#647084]">
 													{$i18n.t('No previous round to compare.')}
 												</div>
 											{/if}
@@ -1670,19 +1697,19 @@
 
 								<!-- Coaching style in force for this round (none when the admin turned coaching styles off) -->
 								{#if roundCoaching?.style}
-									<div class="rounded-2xl bg-gray-50 dark:bg-gray-800 px-4 py-4">
-										<div class="mb-2 text-[11px] text-gray-400">
+									<div class="{RW_SUBCARD} px-4 py-3.5">
+										<div class="mb-2 text-[11px] font-medium text-[#647084]">
 											{$i18n.t('AI Coaching Style')}
 										</div>
 										<div class="flex flex-wrap items-center gap-2">
 											<span
-												class="rounded-full border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850 px-3 py-1 text-xs text-gray-700 dark:text-gray-300"
+												class="rounded-md border border-[#DCE2E9] bg-white px-2.5 py-1 text-xs font-medium text-[#253448] dark:border-gray-700 dark:bg-gray-850 dark:text-gray-300"
 											>
 												{coachingStyleLabel ? $i18n.t(coachingStyleLabel) : roundCoaching.style}
 											</span>
 											{#if roundCoaching.prompt}
 												<button
-													class="text-xs text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-300"
+													class={RW_LINK}
 													on:click={() => (showCoachingPrompt = !showCoachingPrompt)}
 												>
 													{showCoachingPrompt
@@ -1693,9 +1720,9 @@
 										</div>
 										{#if roundCoaching.prompt && showCoachingPrompt}
 											<pre
-												class="mt-2 whitespace-pre-wrap break-words rounded-xl bg-white dark:bg-gray-850 px-3 py-2 font-sans text-xs leading-6 text-gray-600 dark:text-gray-400">{roundCoaching.prompt}</pre>
+												class="mt-2 whitespace-pre-wrap break-words rounded-lg border border-[#E5EAF0] bg-white px-3 py-2 font-sans text-xs leading-6 text-[#4A596D] dark:border-gray-700 dark:bg-gray-850 dark:text-gray-400">{roundCoaching.prompt}</pre>
 										{/if}
-										<div class="mt-2 text-[11px] text-gray-400">
+										<div class="mt-2 text-[11px] text-[#647084]">
 											{$i18n.t(
 												'Frozen at submission time; later edits to this style do not change it.'
 											)}
@@ -1705,24 +1732,21 @@
 
 								<!-- Coaching-chat thinking in force for this round, frozen at submission time -->
 								{#if roundThinking}
-									<div
-										class="rounded-2xl bg-gray-50 dark:bg-gray-800 px-4 py-4"
-										data-testid="round-thinking"
-									>
-										<div class="mb-2 text-[11px] text-gray-400">
+									<div class="{RW_SUBCARD} px-4 py-3.5" data-testid="round-thinking">
+										<div class="mb-2 text-[11px] font-medium text-[#647084]">
 											{$i18n.t('AI thinking in the coaching chat')}
 										</div>
 										<div class="flex flex-wrap items-center gap-2">
 											<span
-												class="rounded-full border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850 px-3 py-1 text-xs text-gray-700 dark:text-gray-300"
+												class="rounded-md border border-[#DCE2E9] bg-white px-2.5 py-1 text-xs font-medium text-[#253448] dark:border-gray-700 dark:bg-gray-850 dark:text-gray-300"
 											>
 												{$i18n.t(THINKING_SETTING_TEXT[roundThinking.level])}
 											</span>
-											<span class="text-xs text-gray-400">
+											<span class="text-xs text-[#647084]">
 												{$i18n.t(THINKING_SOURCE_TEXT[roundThinking.source])}
 											</span>
 										</div>
-										<div class="mt-2 text-[11px] text-gray-400">
+										<div class="mt-2 text-[11px] text-[#647084]">
 											{roundThinking.students_choose
 												? $i18n.t(
 														'Students could switch thinking off; each reply in the timeline shows what it used.'
@@ -1736,12 +1760,12 @@
 
 								<!-- AI use: the one fixed question. Revise-draft students are not asked (the platform starts the first read-through). -->
 								{#if !isReviseDraft}
-									<div class="rounded-2xl bg-gray-50 dark:bg-gray-800 px-4 py-4">
-										<div class="mb-2 text-[11px] text-gray-400">
+									<div class="{RW_SUBCARD} px-4 py-3.5">
+										<div class="mb-2 text-[11px] font-medium text-[#647084]">
 											{$i18n.t('Did you use AI for this submission?')}
 										</div>
 										<span
-											class="rounded-full border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850 px-3 py-1 text-xs text-gray-700 dark:text-gray-300"
+											class="rounded-md border border-[#DCE2E9] bg-white px-2.5 py-1 text-xs font-medium text-[#253448] dark:border-gray-700 dark:bg-gray-850 dark:text-gray-300"
 										>
 											{detail.micro_reflection.ai_used
 												? $i18n.t('Used AI')
@@ -1752,39 +1776,39 @@
 
 								<!-- Teacher-defined questions, frozen as they were when the student submitted -->
 								{#each detail.micro_reflection.reflection_json.items as item (item.id)}
-									<div class="rounded-2xl bg-gray-50 dark:bg-gray-800 px-4 py-4">
-										<div class="mb-2 whitespace-pre-wrap text-xs text-gray-500 dark:text-gray-400">
+									<div class="{RW_SUBCARD} px-4 py-3.5">
+										<div class="mb-2 whitespace-pre-wrap text-xs text-[#647084] dark:text-gray-400">
 											{item.prompt}
 										</div>
 										{#if item.kind === 'text'}
 											{#if item.text}
 												<div
-													class="whitespace-pre-wrap text-sm leading-7 text-gray-700 dark:text-gray-300"
+													class="whitespace-pre-wrap text-sm leading-7 text-[#253448] dark:text-gray-300"
 												>
 													{item.text}
 												</div>
 											{:else}
-												<div class="text-sm text-gray-400">{$i18n.t('Not answered')}</div>
+												<div class="text-sm text-[#647084]">{$i18n.t('Not answered')}</div>
 											{/if}
 										{:else if item.selected.length || item.other_text}
 											<div class="flex flex-wrap gap-2">
 												{#each item.selected as option}
 													<span
-														class="rounded-full border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850 px-3 py-1 text-xs text-gray-700 dark:text-gray-300"
+														class="rounded-md border border-[#DCE2E9] bg-white px-2.5 py-1 text-xs text-[#253448] dark:border-gray-700 dark:bg-gray-850 dark:text-gray-300"
 													>
 														{option}
 													</span>
 												{/each}
 												{#if item.other_text}
 													<span
-														class="rounded-full border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850 px-3 py-1 text-xs text-gray-700 dark:text-gray-300"
+														class="rounded-md border border-[#DCE2E9] bg-white px-2.5 py-1 text-xs text-[#253448] dark:border-gray-700 dark:bg-gray-850 dark:text-gray-300"
 													>
 														{$i18n.t('Other')}: {item.other_text}
 													</span>
 												{/if}
 											</div>
 										{:else}
-											<div class="text-sm text-gray-400">{$i18n.t('Not answered')}</div>
+											<div class="text-sm text-[#647084]">{$i18n.t('Not answered')}</div>
 										{/if}
 									</div>
 								{/each}
@@ -1792,10 +1816,10 @@
 								<!-- Version history -->
 								<div>
 									<div class="mb-3 flex items-center justify-between">
-										<div class="text-sm font-semibold text-gray-950 dark:text-gray-100">
+										<div class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
 											{$i18n.t('Versions')}
 										</div>
-										<div class="text-xs text-gray-400">
+										<div class="text-xs text-[#647084]">
 											{#if hiddenVersionCount > 0 && !showAllVersions}
 												{$i18n.t('Latest {{visible}} / {{total}}', {
 													visible: visibleVersions.length,
@@ -1810,14 +1834,14 @@
 										{#each visibleVersions as version}
 											{@const isAutosave = version.trigger_type === 'autosave'}
 											<div
-												class="flex items-center justify-between gap-3 rounded-2xl border px-4 text-sm transition-colors {isAutosave
-													? 'border-gray-100 dark:border-gray-800 bg-gray-50/60 dark:bg-gray-800/40 py-2 opacity-55'
-													: 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-850 py-3'}"
+												class="flex items-center justify-between gap-3 rounded-lg border px-4 text-sm transition-colors {isAutosave
+													? 'border-[#EEF1F5] bg-[#FAFBFD] py-2 opacity-65 dark:border-gray-800 dark:bg-gray-800/40'
+													: 'border-[#DCE2E9] bg-white py-2.5 dark:border-gray-800 dark:bg-gray-850'}"
 											>
 												<span
 													class={isAutosave
-														? 'text-xs text-gray-500 dark:text-gray-400'
-														: 'font-medium text-gray-900 dark:text-gray-100'}
+														? 'text-xs text-[#647084] dark:text-gray-400'
+														: 'font-medium text-[#253448] dark:text-gray-100'}
 												>
 													{$i18n.t('Version')}
 													{version.version_no}
@@ -1828,7 +1852,7 @@
 															{getVersionTriggerLabel(version.trigger_type, t)}
 														</EduBadge>
 													{/if}
-													<span class="text-xs text-gray-400 tabular-nums">
+													<span class="text-xs text-[#647084] tabular-nums">
 														{isAutosave
 															? formatEpochTime(version.created_at)
 															: formatEpoch(version.created_at)}
@@ -1838,13 +1862,18 @@
 										{/each}
 									</div>
 									{#if hiddenVersionCount > 0 || showAllVersions}
-										<EduButton class="mt-3" disabled={loadingVersions} on:click={toggleAllVersions}>
+										<button
+											type="button"
+											class="{RW_BTN_SECONDARY} mt-3"
+											disabled={loadingVersions}
+											on:click={toggleAllVersions}
+										>
 											{loadingVersions
 												? $i18n.t('Loading...')
 												: showAllVersions
 													? $i18n.t('Show Less')
 													: `${$i18n.t('Show All')} (${hiddenVersionCount} ${$i18n.t('more')})`}
-										</EduButton>
+										</button>
 									{/if}
 								</div>
 							</div>
@@ -1854,8 +1883,8 @@
 			</div>
 		</div>
 	{:else if loaded && loadError}
-		<div class="mx-auto max-w-3xl px-4 py-16">
-			<EduStateCard tone="error">{loadError}</EduStateCard>
+		<div class="mx-auto max-w-3xl px-4 py-12">
+			<div class={RW_STATE_ERROR}>{loadError}</div>
 		</div>
 	{:else}
 		<LoadingState messageKey="Loading submission..." />

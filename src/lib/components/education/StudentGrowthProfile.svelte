@@ -13,9 +13,11 @@
 	import EduBadge from './EduBadge.svelte';
 	import EduButton from './EduButton.svelte';
 	import { EDU_FILTER_FIELD_CLASS } from './styles';
+	import { RW_FILTER_FIELD, RW_LINK, RW_PAPER_SHEET, RW_SUBCARD } from './authoring-styles';
 	import EduCard from './EduCard.svelte';
 	import EduEmpty from './EduEmpty.svelte';
 	import EduStatCard from './EduStatCard.svelte';
+	import TeacherStatStrip, { type TeacherStatItem } from './TeacherStatStrip.svelte';
 	import EduTile from './EduTile.svelte';
 	import EduTrendChart from './EduTrendChart.svelte';
 	import EduTrendStat from './EduTrendStat.svelte';
@@ -61,6 +63,37 @@
 		open: { submissionId: string };
 		filter: StudentProfileFilters;
 	}>();
+
+	$: cardVariant = (variant === 'teacher' ? 'paper' : 'default') as 'default' | 'paper';
+	$: filterFieldClass = variant === 'teacher' ? RW_FILTER_FIELD : EDU_FILTER_FIELD_CLASS;
+	$: overviewStatItems = profile
+		? ((profile.filters_applied
+				? [
+						{ label: 'Visible Data Points', value: profile.filtered_summary.point_count },
+						{ label: 'Visible Assignments', value: profile.filtered_summary.assignment_count },
+						{ label: 'Reviewed Points', value: profile.filtered_summary.reviewed_point_count },
+						{
+							label: 'Filtered Average Score (%)',
+							value:
+								profile.filtered_summary.average_score_percent != null
+									? `${profile.filtered_summary.average_score_percent}%`
+									: '—'
+						}
+					]
+				: [
+						{ label: 'Assignments', value: profile.portfolio_summary.assignment_count },
+						{ label: 'Submitted', value: profile.portfolio_summary.submitted_count },
+						{ label: 'Unsubmitted', value: profile.portfolio_summary.unsubmitted_count },
+						{ label: 'Reviewed', value: profile.portfolio_summary.reviewed_count },
+						{
+							label: 'Average Score (%)',
+							value:
+								profile.portfolio_summary.average_score_percent != null
+									? `${profile.portfolio_summary.average_score_percent}%`
+									: '—'
+						}
+					]) satisfies TeacherStatItem[])
+		: [];
 
 	type Section = 'overview' | 'output' | 'process' | 'ai' | 'rounds' | 'assignments';
 	let activeSection: Section = 'overview';
@@ -430,10 +463,12 @@
 {#if !profile}
 	<EduEmpty>{$i18n.t('No profile data yet.')}</EduEmpty>
 {:else}
-	<div class="space-y-8">
-		<div class="space-y-3">
+	<div class={variant === 'teacher' ? 'space-y-5' : 'space-y-8'}>
+		<div class={variant === 'teacher' ? `${RW_PAPER_SHEET} space-y-3 p-3.5` : 'space-y-3'}>
 			<nav
-				class="flex gap-1 overflow-x-auto border-b border-gray-200 pb-px dark:border-gray-800"
+				class="flex gap-1 overflow-x-auto border-b {variant === 'teacher'
+					? 'border-[#E5EAF0] dark:border-gray-800'
+					: 'border-gray-200 dark:border-gray-800'} pb-px"
 				aria-label={$i18n.t('Growth profile sections')}
 			>
 				{#each visibleSections as section}
@@ -441,8 +476,12 @@
 						type="button"
 						class="shrink-0 rounded-t-lg px-3 py-2 text-sm font-medium transition {activeSection ===
 						section.key
-							? 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white'
-							: 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'}"
+							? variant === 'teacher'
+								? 'border-b-2 border-[#20406A] bg-[#F7F3EA]/70 text-[#20406A] dark:border-sky-400 dark:bg-gray-800 dark:text-sky-300'
+								: 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white'
+							: variant === 'teacher'
+								? 'text-[#647084] hover:text-[#20406A] dark:text-gray-400 dark:hover:text-white'
+								: 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'}"
 						aria-pressed={activeSection === section.key}
 						on:click={() => (activeSection = section.key)}
 					>
@@ -459,7 +498,7 @@
 				<div class="flex items-center gap-1.5">
 					<span>{$i18n.t('Date range')}</span>
 					<input
-						class={EDU_FILTER_FIELD_CLASS}
+						class={filterFieldClass}
 						type="date"
 						aria-label={$i18n.t('Start date')}
 						bind:value={startDate}
@@ -467,7 +506,7 @@
 					/>
 					<span class="text-gray-400">–</span>
 					<input
-						class={EDU_FILTER_FIELD_CLASS}
+						class={filterFieldClass}
 						type="date"
 						aria-label={$i18n.t('End date')}
 						bind:value={endDate}
@@ -476,10 +515,10 @@
 				</div>
 				<button
 					type="button"
-					class="rounded-full px-3 py-1.5 transition hover:bg-gray-100 dark:hover:bg-gray-800 {showMoreFilters ||
+					class="rounded-lg px-3 py-1.5 transition hover:bg-gray-100 dark:hover:bg-gray-800 {showMoreFilters ||
 					assignmentFilter ||
 					roundFilter
-						? 'text-gray-900 dark:text-gray-100'
+						? 'font-medium text-[#20406A] dark:text-gray-100'
 						: ''}"
 					aria-expanded={showMoreFilters}
 					on:click={() => (showMoreFilters = !showMoreFilters)}
@@ -492,14 +531,20 @@
 					></button
 				>
 				{#if startDate || endDate || assignmentFilter || roundFilter || (variant === 'teacher' && metricVersionFilter !== profile.active_metric_version)}
-					<EduButton variant="link" on:click={clearFilters}>{$i18n.t('Clear')}</EduButton>
+					{#if variant === 'teacher'}
+						<button type="button" class={RW_LINK} on:click={clearFilters}>
+							{$i18n.t('Clear')}
+						</button>
+					{:else}
+						<EduButton variant="link" on:click={clearFilters}>{$i18n.t('Clear')}</EduButton>
+					{/if}
 				{/if}
 			</div>
 			{#if showMoreFilters}
 				<div transition:disclosureSlide>
 					<div class="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
 						<select
-							class="max-w-56 {EDU_FILTER_FIELD_CLASS}"
+							class="max-w-56 {filterFieldClass}"
 							aria-label={$i18n.t('Assignment')}
 							bind:value={assignmentFilter}
 							on:change={applyFilters}
@@ -510,7 +555,7 @@
 							{/each}
 						</select>
 						<select
-							class={EDU_FILTER_FIELD_CLASS}
+							class={filterFieldClass}
 							aria-label={$i18n.t('Round')}
 							bind:value={roundFilter}
 							on:change={applyFilters}
@@ -523,7 +568,7 @@
 						<!-- 指标版本是给教师/开发核对口径用的,学生端不出现 -->
 						{#if variant === 'teacher' && profile.available_metric_versions.length > 1}
 							<select
-								class={EDU_FILTER_FIELD_CLASS}
+								class={filterFieldClass}
 								aria-label={$i18n.t('Metric version')}
 								bind:value={metricVersionFilter}
 								on:change={applyFilters}
@@ -570,7 +615,9 @@
 		</div>
 
 		{#if activeSection === 'overview'}
-			{#if profile.filters_applied}
+			{#if variant === 'teacher'}
+				<TeacherStatStrip items={overviewStatItems} />
+			{:else if profile.filters_applied}
 				<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 					<EduStatCard label="Visible Data Points" value={profile.filtered_summary.point_count} />
 					<EduStatCard
@@ -611,7 +658,7 @@
 			{/if}
 
 			{#if profile.insights?.length}
-				<EduCard>
+				<EduCard variant={cardVariant}>
 					<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 						<div class="text-sm font-semibold">{$i18n.t('What the data shows')}</div>
 						{#if variant === 'teacher'}
@@ -668,7 +715,7 @@
 				</EduCard>
 			{/if}
 
-			<EduCard>
+			<EduCard variant={cardVariant}>
 				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 					<div class="text-sm font-semibold">{$i18n.t('Growth goals')}</div>
 					{#if profile.data_completeness.overall_ratio != null}
@@ -748,7 +795,7 @@
 			</EduCard>
 
 			{#if variant === 'teacher'}
-				<EduCard>
+				<EduCard variant="paper">
 					<div class="mb-3 text-sm font-semibold">
 						{$i18n.t('Teacher observations and coaching notes')}
 					</div>
@@ -826,7 +873,7 @@
 
 			<!-- 数据完整度与指标/聚合版本是核对口径用的,只给教师 -->
 			{#if variant === 'teacher'}
-				<EduCard>
+				<EduCard variant="paper">
 					<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 						<div class="text-sm font-semibold">{$i18n.t('Latest data completeness')}</div>
 						<!-- 指标版本号是核对口径用的内部标识，老师看不懂；只在不是当前口径时提一句，版本号放进悬停提示。 -->
@@ -875,7 +922,7 @@
 
 		<!-- 产出维：分数没有统一满分，所以只呈现原值与变化，不折算成任何指数。 -->
 		{#if activeSection === 'output'}
-			<EduCard>
+			<EduCard variant={cardVariant}>
 				<div class="mb-1 flex flex-wrap items-center gap-2 text-sm font-semibold">
 					{$i18n.t('Output')}
 					<EduBadge>{$i18n.t('Cross-assignment growth')}</EduBadge>
@@ -973,7 +1020,7 @@
 
 		<!-- 过程维 -->
 		{#if activeSection === 'process'}
-			<EduCard>
+			<EduCard variant={cardVariant}>
 				<div class="mb-1 flex flex-wrap items-center gap-2 text-sm font-semibold">
 					{$i18n.t('Writing Process')}
 					<EduBadge>{$i18n.t('Cross-assignment growth')}</EduBadge>
@@ -1094,7 +1141,7 @@
 
 		<!-- AI 协作维：AI 占比本身不评好坏，看的是怎么问、怎么反思（教师评定）。 -->
 		{#if activeSection === 'ai'}
-			<EduCard>
+			<EduCard variant={cardVariant}>
 				<div class="mb-1 flex flex-wrap items-center gap-2 text-sm font-semibold">
 					{$i18n.t('AI Collaboration')}
 					<EduBadge>{$i18n.t('Cross-assignment growth')}</EduBadge>
@@ -1179,7 +1226,7 @@
 
 		<!-- 轮次进步：退回—重交之间的改动幅度 -->
 		{#if activeSection === 'rounds'}
-			<EduCard>
+			<EduCard variant={cardVariant}>
 				<div class="mb-1 flex flex-wrap items-center gap-2 text-sm font-semibold">
 					{$i18n.t('Revision Between Rounds')}
 					<EduBadge>{$i18n.t('Same-assignment round improvement')}</EduBadge>
@@ -1232,14 +1279,18 @@
 
 		<!-- 作业清单：未提交的也要在，缺交本身是画像的一部分 -->
 		{#if activeSection === 'assignments'}
-			<EduCard>
+			<EduCard variant={cardVariant}>
 				<div class="mb-4 text-sm font-semibold">{$i18n.t('Assignment History')}</div>
 				{#if !profile.assignments?.length}
 					<EduEmpty>{$i18n.t('No assignments yet.')}</EduEmpty>
 				{:else}
 					<div class="space-y-3">
 						{#each profile.assignments as item}
-							<EduTile>
+							<div
+								class={variant === 'teacher'
+									? `${RW_SUBCARD} px-4 py-3.5 text-sm`
+									: 'rounded-2xl border border-gray-200 px-4 py-4 text-sm dark:border-gray-800'}
+							>
 								<div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 									<div>
 										<div class="font-medium text-gray-900 dark:text-gray-100">
@@ -1282,7 +1333,7 @@
 										{/if}
 									{/if}
 								</div>
-							</EduTile>
+							</div>
 						{/each}
 					</div>
 				{/if}
@@ -1293,7 +1344,7 @@
 		     学生端不给 —— 阈值一公开就是刷分说明书（改够三成、写满三天），
 		     学生看到的是自己的指标值和趋势。 -->
 		{#if activeSection === 'overview' && variant === 'teacher' && 'index_formula' in profile}
-			<EduCard tone="muted">
+			<EduCard variant="paper" tone="muted">
 				<details>
 					<summary class="cursor-pointer text-sm font-semibold">
 						{$i18n.t('How these indexes are calculated')}

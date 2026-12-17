@@ -79,12 +79,20 @@
 	}
 	import TeacherPageShell from '$lib/components/education/TeacherPageShell.svelte';
 	import EduActionMenu from '$lib/components/education/EduActionMenu.svelte';
-	import EduBadge from '$lib/components/education/EduBadge.svelte';
-	import EduButton from '$lib/components/education/EduButton.svelte';
 	import Plus from '$lib/components/icons/Plus.svelte';
-	import EduCard from '$lib/components/education/EduCard.svelte';
-	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
-	import { EDU_FILTER_FIELD_CLASS } from '$lib/components/education/styles';
+	import {
+		RW_BTN_DANGER_SM,
+		RW_BTN_PRIMARY,
+		RW_BTN_SECONDARY,
+		RW_FILTER_FIELD,
+		RW_PAPER_SHEET,
+		RW_SECTION_BADGE,
+		RW_STATE_ERROR,
+		RW_STATE_MUTED,
+		RW_TABLE_HEAD,
+		RW_TABLE_ROW,
+		RW_WARM_STRIP
+	} from '$lib/components/education/authoring-styles';
 	import { formatEpoch, getClassroomDisplayName, resolveErrorMessage } from '$lib/utils/education';
 
 	// 作业列表:整行进入作业,每行只露「截止 · 已交 x/y · 待批改 n」这三个要处理的数,
@@ -218,8 +226,9 @@
 
 <TeacherPageShell title={$i18n.t('Assignments')}>
 	<svelte:fragment slot="nav-actions">
-		<EduButton
-			variant="primary"
+		<button
+			type="button"
+			class={RW_BTN_PRIMARY}
 			on:click={() =>
 				goto(
 					selectedClassroom === 'all'
@@ -229,54 +238,65 @@
 		>
 			<Plus className="size-4" strokeWidth="2.5" />
 			{$i18n.t('New Assignment')}
-		</EduButton>
+		</button>
 	</svelte:fragment>
 
-	<div class="mx-auto max-w-6xl px-4 py-6">
+	<div class="mx-auto max-w-6xl space-y-5 px-4 py-5">
 		{#if draftRows.length}
-			<section class="mb-5 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
-				<h2 class="font-semibold">{$i18n.t('草稿')}</h2>
-				<p class="mt-1 text-sm text-gray-500">{$i18n.t('尚未布置给学生，可继续编辑。')}</p>
-				{#each draftRows as preparation (preparation.id)}
-					<div
-						class="flex flex-wrap items-center justify-between gap-3 border-b py-3 last:border-0 dark:border-gray-700"
-					>
-						<div class="min-w-0">
-							<p class="break-words">
-								{preparation.payload.assignment.title || $i18n.t('未命名作业')}
-							</p>
-							<p class="text-sm text-gray-500">
-								{$i18n.t(
-									preparation.local
-										? '此浏览器有待同步内容'
-										: preparation.assignment_id
-											? '辅导调整草稿'
-											: '草稿'
-								)}
-							</p>
-						</div>
-						<div class="flex shrink-0 gap-4 text-sm">
-							<a
-								class="underline"
-								href={preparation.assignment_id
-									? `/teacher/assignments/${preparation.assignment_id}/settings?preparation=${preparation.id}`
-									: `/teacher/assignments/new?preparation=${preparation.id}`}
-								>{$i18n.t('继续编辑')}</a
-							>
-							<button
-								type="button"
-								class="text-red-600"
-								disabled={!!deletingDraft}
-								on:click={() => deleteDraft(preparation)}>{$i18n.t('Delete')}</button
-							>
-						</div>
+			<section class="{RW_WARM_STRIP} rounded-xl p-4">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<h2 class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+							{$i18n.t('草稿')}
+						</h2>
+						<span class={RW_SECTION_BADGE}>{draftRows.length}</span>
 					</div>
-				{/each}
+					<p class="text-xs text-[#647084] dark:text-gray-400">
+						{$i18n.t('尚未布置给学生，可继续编辑。')}
+					</p>
+				</div>
+				<div class="mt-3 divide-y divide-[#E5DEC9]/75 dark:divide-gray-700/70">
+					{#each draftRows as preparation (preparation.id)}
+						<div
+							class="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-0"
+						>
+							<div class="min-w-0">
+								<p class="break-words text-sm font-medium text-[#253448] dark:text-gray-100">
+									{preparation.payload.assignment.title || $i18n.t('未命名作业')}
+								</p>
+								<p class="text-xs text-[#647084] dark:text-gray-400">
+									{$i18n.t(
+										preparation.local
+											? '此浏览器有待同步内容'
+											: preparation.assignment_id
+												? '辅导调整草稿'
+												: '草稿'
+									)}
+								</p>
+							</div>
+							<div class="flex shrink-0 items-center gap-2">
+								<a
+									class={RW_BTN_SECONDARY}
+									href={preparation.assignment_id
+										? `/teacher/assignments/${preparation.assignment_id}/settings?preparation=${preparation.id}`
+										: `/teacher/assignments/new?preparation=${preparation.id}`}
+									>{$i18n.t('继续编辑')}</a
+								>
+								<button
+									type="button"
+									class={RW_BTN_DANGER_SM}
+									disabled={!!deletingDraft}
+									on:click={() => deleteDraft(preparation)}>{$i18n.t('Delete')}</button
+								>
+							</div>
+						</div>
+					{/each}
+				</div>
 			</section>
 		{/if}
-		<div class="mb-4 flex flex-wrap items-center gap-2">
+		<div class="{RW_PAPER_SHEET} flex flex-wrap items-center gap-2 p-2.5">
 			<select
-				class={EDU_FILTER_FIELD_CLASS}
+				class={RW_FILTER_FIELD}
 				aria-label={$i18n.t('Classroom')}
 				bind:value={selectedClassroom}
 			>
@@ -287,51 +307,48 @@
 					>
 				{/each}
 			</select>
-			<select
-				class={EDU_FILTER_FIELD_CLASS}
-				aria-label={$i18n.t('Status')}
-				bind:value={selectedStatus}
-			>
+			<select class={RW_FILTER_FIELD} aria-label={$i18n.t('Status')} bind:value={selectedStatus}>
 				<option value="all">{$i18n.t('All')}</option>
 				<option value="active">{$i18n.t('Ongoing')}</option>
 				<option value="past_due">{$i18n.t('Past Due')}</option>
 				<option value="needs_review">{$i18n.t('Has submissions to review')}</option>
 			</select>
-			<select class={EDU_FILTER_FIELD_CLASS} aria-label={$i18n.t('Sort')} bind:value={sortBy}>
+			<select class={RW_FILTER_FIELD} aria-label={$i18n.t('Sort')} bind:value={sortBy}>
 				<option value="due">{$i18n.t('Sort by Due Time')}</option>
 				<option value="pending">{$i18n.t('Sort by To Review')}</option>
 				<option value="latest">{$i18n.t('Sort by Latest Submission')}</option>
 			</select>
 			<input
 				bind:value={keyword}
-				class="{EDU_FILTER_FIELD_CLASS} min-w-48 flex-1"
+				class="{RW_FILTER_FIELD} min-w-48 flex-1"
 				placeholder={$i18n.t('Search assignments')}
 			/>
 		</div>
 
 		{#if loadError}
-			<EduStateCard tone="error">{loadError}</EduStateCard>
+			<div class={RW_STATE_ERROR}>{loadError}</div>
 		{:else if loading}
-			<EduStateCard>{$i18n.t('Loading assignments...')}</EduStateCard>
+			<div class={RW_STATE_MUTED}>{$i18n.t('Loading assignments...')}</div>
 		{:else if filteredAssignments.length === 0}
-			<EduStateCard>
+			<div class={RW_STATE_MUTED}>
 				{assignments.length === 0
 					? $i18n.t('No assignments yet.')
 					: $i18n.t('No assignments match the current filters.')}
-			</EduStateCard>
+			</div>
 		{:else}
 			{#each assignmentGroups as group}
 				{#if group.items.length > 0}
-					<section class="mb-6" aria-label={$i18n.t(group.label)}>
-						<h2 class="mb-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
-							{$i18n.t(group.label)} · {group.items.length}
-						</h2>
-						<EduCard padding="none">
+					<section class="space-y-2.5" aria-label={$i18n.t(group.label)}>
+						<div class="flex items-center gap-2">
+							<h2 class="text-xs font-semibold tracking-wide text-[#4A596D] dark:text-gray-400">
+								{$i18n.t(group.label)}
+							</h2>
+							<span class={RW_SECTION_BADGE}>{group.items.length}</span>
+						</div>
+						<div class="{RW_PAPER_SHEET} overflow-hidden">
 							<div class="overflow-x-auto">
 								<table class="w-full min-w-[44rem] text-sm">
-									<thead
-										class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-									>
+									<thead class={RW_TABLE_HEAD}>
 										<tr>
 											<th class="px-4 py-2.5 font-medium">{$i18n.t('Assignment')}</th>
 											<th class="px-4 py-2.5 font-medium">{$i18n.t('Due At')}</th>
@@ -342,9 +359,16 @@
 									</thead>
 									<tbody>
 										{#each group.items as item (item.assignment.id)}
+											{@const ratio =
+												item.student_count > 0
+													? Math.min(
+															100,
+															Math.round((item.submission_count / item.student_count) * 100)
+														)
+													: 0}
 											<tr
-												class="cursor-pointer border-t border-gray-100 transition hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/60 {group.hidden
-													? 'bg-gray-50 text-gray-500 dark:bg-gray-900 dark:text-gray-400'
+												class="cursor-pointer {RW_TABLE_ROW} {group.hidden
+													? 'bg-[#FAFBFD] text-[#647084] dark:bg-gray-900 dark:text-gray-400'
 													: ''}"
 												on:click={(event) =>
 													navigateTableRow(event, `/teacher/assignments/${item.assignment.id}`)}
@@ -353,12 +377,12 @@
 													<a
 														href={`/teacher/assignments/${item.assignment.id}`}
 														class="font-medium hover:underline {group.hidden
-															? 'text-gray-500 dark:text-gray-400'
-															: 'text-gray-900 dark:text-gray-100'}"
+															? 'text-[#647084] dark:text-gray-400'
+															: 'text-[#253448] hover:text-[#20406A] dark:text-gray-100 dark:hover:text-sky-300'}"
 													>
 														{item.assignment.title}
 													</a>
-													<div class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+													<div class="mt-0.5 text-xs text-[#647084] dark:text-gray-400">
 														{item.classroom
 															? getClassroomDisplayName(item.classroom.name, t)
 															: t('Unknown')}
@@ -371,26 +395,38 @@
 													<div
 														class={!group.hidden && isPastDue(item)
 															? 'text-rose-600 dark:text-rose-400'
-															: ''}
+															: 'text-[#253448] dark:text-gray-200'}
 													>
 														{formatEpoch(item.assignment.due_at)}
 													</div>
-													<div class="text-xs text-gray-400">
+													<div class="text-xs text-[#647084] dark:text-gray-400">
 														{dayjs(item.assignment.due_at * 1000)
 															.locale($i18n.language)
 															.fromNow()}
 													</div>
 												</td>
-												<td class="px-4 py-3 text-right tabular-nums">
-													{item.submission_count}/{item.student_count}
+												<td
+													class="px-4 py-3 text-right tabular-nums text-[#253448] dark:text-gray-200"
+												>
+													<div class="inline-flex items-center justify-end gap-2">
+														<div
+															class="hidden h-1.5 w-10 overflow-hidden rounded-full bg-[#EEF1F5] sm:block dark:bg-gray-800"
+														>
+															<div
+																class="h-full rounded-full bg-[#20406A] dark:bg-sky-400"
+																style={`width: ${ratio}%`}
+															></div>
+														</div>
+														<span>{item.submission_count}/{item.student_count}</span>
+													</div>
 												</td>
 												<td class="px-4 py-3 text-right tabular-nums">
 													{#if item.pending_review_count > 0}
 														<a
 															href={`/teacher/assignments/${item.assignment.id}/submissions?status=pending`}
-															class="font-semibold hover:underline {group.hidden
-																? 'text-gray-500 dark:text-gray-400'
-																: 'text-amber-600 dark:text-amber-400'}"
+															class="inline-flex min-w-6 items-center justify-center rounded-md px-1.5 py-0.5 text-xs font-semibold hover:underline {group.hidden
+																? 'bg-gray-100 text-[#647084] dark:bg-gray-800 dark:text-gray-400'
+																: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'}"
 														>
 															{item.pending_review_count}
 														</a>
@@ -406,7 +442,7 @@
 									</tbody>
 								</table>
 							</div>
-						</EduCard>
+						</div>
 					</section>
 				{/if}
 			{/each}

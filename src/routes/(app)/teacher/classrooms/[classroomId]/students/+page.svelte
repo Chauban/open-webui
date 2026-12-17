@@ -25,12 +25,22 @@
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import EduActionMenu from '$lib/components/education/EduActionMenu.svelte';
-	import EduButton from '$lib/components/education/EduButton.svelte';
 	import Plus from '$lib/components/icons/Plus.svelte';
-	import EduCard from '$lib/components/education/EduCard.svelte';
-	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
-	import EduTile from '$lib/components/education/EduTile.svelte';
-	import { EDU_FIELD_CLASS, eduSegmentClass } from '$lib/components/education/styles';
+	import {
+		RW_BTN_PRIMARY,
+		RW_BTN_PRIMARY_SM,
+		RW_BTN_SECONDARY,
+		RW_FIELD,
+		RW_PANEL_HEADER,
+		RW_PAPER_SHEET,
+		RW_SECTION_BADGE,
+		RW_STATE_ERROR,
+		RW_STATE_MUTED,
+		RW_SUBCARD,
+		RW_TABLE_HEAD,
+		RW_TABLE_ROW,
+		rwSegmentTab
+	} from '$lib/components/education/authoring-styles';
 	import { classroomTabs } from '$lib/components/education/teacher-nav';
 	import { formatEpoch, getClassroomDisplayName, resolveErrorMessage } from '$lib/utils/education';
 
@@ -293,40 +303,43 @@
 >
 	<svelte:fragment slot="nav-actions">
 		{#if classroom}
-			<EduButton variant="primary" on:click={() => openAdd('search')}>
+			<button type="button" class={RW_BTN_PRIMARY} on:click={() => openAdd('search')}>
 				<Plus className="size-4" strokeWidth="2.5" />
 				{$i18n.t('Add Student')}
-			</EduButton>
+			</button>
 		{/if}
 	</svelte:fragment>
 
-	<div class="mx-auto max-w-6xl px-4 py-6">
+	<div class="mx-auto max-w-6xl space-y-5 px-4 py-5">
 		{#if loading}
-			<EduStateCard>{$i18n.t('Loading students...')}</EduStateCard>
+			<div class={RW_STATE_MUTED}>{$i18n.t('Loading students...')}</div>
 		{:else if loadError}
-			<EduStateCard tone="error">{loadError}</EduStateCard>
+			<div class={RW_STATE_ERROR}>{loadError}</div>
 		{:else if members.length === 0}
-			<EduCard class="text-center">
-				<div class="text-sm text-gray-500 dark:text-gray-400">
+			<div class="{RW_PAPER_SHEET} px-6 py-10 text-center">
+				<div class="text-sm text-[#647084] dark:text-gray-400">
 					{$i18n.t('No students in this classroom yet.')}
 				</div>
 				<div class="mt-4 flex justify-center gap-2">
-					<EduButton variant="primary" on:click={() => openAdd('search')}>
+					<button type="button" class={RW_BTN_PRIMARY} on:click={() => openAdd('search')}>
 						{$i18n.t('Add Student')}
-					</EduButton>
-					<EduButton on:click={() => openAdd('import')}>{$i18n.t('Bulk Import Students')}</EduButton
-					>
+					</button>
+					<button type="button" class={RW_BTN_SECONDARY} on:click={() => openAdd('import')}>
+						{$i18n.t('Bulk Import Students')}
+					</button>
 				</div>
-			</EduCard>
+			</div>
 		{:else}
 			{#if selectedIds.size > 0}
 				<div
-					class="mb-3 flex flex-wrap items-center gap-2 rounded-2xl bg-gray-900 px-4 py-2.5 text-sm text-white dark:bg-gray-100 dark:text-gray-900"
+					class="flex flex-wrap items-center gap-2 rounded-xl bg-[#20406A] px-4 py-2.5 text-sm text-white shadow-sm dark:bg-sky-500 dark:text-gray-950"
 				>
-					<span class="mr-auto">{$i18n.t('{{count}} selected', { count: selectedIds.size })}</span>
+					<span class="mr-auto font-medium">
+						{$i18n.t('{{count}} selected', { count: selectedIds.size })}
+					</span>
 					{#if otherClassrooms.length > 0}
 						<select
-							class="rounded-full border border-white/30 bg-transparent px-3 py-1 text-xs outline-none dark:border-gray-900/30"
+							class="rounded-lg border border-white/30 bg-white/10 px-2.5 py-1 text-xs outline-none dark:border-gray-900/30"
 							aria-label={$i18n.t('Transfer Selected')}
 							bind:value={transferTargetId}
 						>
@@ -338,7 +351,7 @@
 						</select>
 						<button
 							type="button"
-							class="rounded-full border border-white/30 px-3 py-1 text-xs hover:bg-white/10 dark:border-gray-900/30"
+							class="rounded-lg border border-white/30 px-3 py-1 text-xs font-medium transition hover:bg-white/15 dark:border-gray-900/30"
 							on:click={() => (showTransferConfirm = true)}
 						>
 							{$i18n.t('Transfer Selected')}
@@ -346,14 +359,14 @@
 					{/if}
 					<button
 						type="button"
-						class="rounded-full bg-red-600 px-3 py-1 text-xs text-white hover:bg-red-700"
+						class="rounded-lg bg-rose-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-rose-700"
 						on:click={() => (showBulkRemoveConfirm = true)}
 					>
 						{$i18n.t('Remove Selected')}
 					</button>
 					<button
 						type="button"
-						class="px-2 py-1 text-xs opacity-70 hover:opacity-100"
+						class="px-2 py-1 text-xs opacity-80 hover:opacity-100"
 						on:click={() => (selectedIds = new Set())}
 					>
 						{$i18n.t('Cancel')}
@@ -361,17 +374,23 @@
 				</div>
 			{/if}
 
-			<EduCard padding="none">
+			<div class="{RW_PAPER_SHEET} overflow-hidden">
+				<div class={RW_PANEL_HEADER}>
+					<div class="flex items-center gap-2">
+						<h2 class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+							{$i18n.t('Students')}
+						</h2>
+						<span class={RW_SECTION_BADGE}>{members.length}</span>
+					</div>
+				</div>
 				<div class="overflow-x-auto">
 					<table class="w-full min-w-[44rem] text-sm">
-						<thead
-							class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-						>
+						<thead class={RW_TABLE_HEAD}>
 							<tr>
 								<th class="w-10 pl-4">
 									<input
 										type="checkbox"
-										class="accent-black dark:accent-white"
+										class="accent-[#20406A] dark:accent-sky-400"
 										aria-label={$i18n.t('Select All')}
 										checked={allSelected}
 										on:change={toggleSelectAll}
@@ -388,7 +407,7 @@
 									>
 										<button
 											type="button"
-											class="inline-flex items-center gap-1 hover:text-gray-900 dark:hover:text-gray-100"
+											class="inline-flex items-center gap-1 hover:text-[#20406A] dark:hover:text-gray-100"
 											on:click={() => setSort(column.key)}
 										>
 											{$i18n.t(column.label)}
@@ -405,14 +424,14 @@
 							{#each sortedMembers as member (member.member.user_id)}
 								{@const profileHref = `/teacher/classrooms/${classroomId}/students/${member.member.user_id}`}
 								<tr
-									class="cursor-pointer border-t border-gray-100 transition hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/60"
+									class="cursor-pointer {RW_TABLE_ROW}"
 									on:click={(event) => navigateTableRow(event, profileHref)}
 								>
 									<!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
 									<td class="pl-4" on:click|stopPropagation>
 										<input
 											type="checkbox"
-											class="accent-black dark:accent-white"
+											class="accent-[#20406A] dark:accent-sky-400"
 											aria-label={member.user_name}
 											checked={selectedIds.has(member.member.user_id)}
 											on:change={() => toggleSelected(member.member.user_id)}
@@ -421,11 +440,11 @@
 									<td class="px-4 py-3">
 										<a
 											href={profileHref}
-											class="font-medium text-gray-900 hover:underline dark:text-gray-100"
+											class="font-medium text-[#253448] hover:text-[#20406A] hover:underline dark:text-gray-100 dark:hover:text-sky-300"
 										>
 											{member.user_name}
 										</a>
-										<div class="truncate text-xs text-gray-500 dark:text-gray-400">
+										<div class="truncate text-xs text-[#647084] dark:text-gray-400">
 											{member.user_email ?? ''}
 										</div>
 									</td>
@@ -433,7 +452,7 @@
 										class="px-4 py-3 text-right tabular-nums {member.submitted_count <
 										member.assignment_count
 											? 'text-rose-600 dark:text-rose-400'
-											: ''}"
+											: 'text-[#253448] dark:text-gray-200'}"
 									>
 										{member.submitted_count}/{member.assignment_count}
 									</td>
@@ -446,14 +465,14 @@
 											<span class="text-gray-300 dark:text-gray-600">0</span>
 										{/if}
 									</td>
-									<td class="px-4 py-3 text-right tabular-nums">
+									<td class="px-4 py-3 text-right tabular-nums text-[#253448] dark:text-gray-200">
 										{member.average_score_percent !== null &&
 										member.average_score_percent !== undefined
 											? `${member.average_score_percent}%`
 											: '—'}
 									</td>
 									<td
-										class="whitespace-nowrap px-4 py-3 text-gray-600 dark:text-gray-300"
+										class="whitespace-nowrap px-4 py-3 text-[#4A596D] dark:text-gray-300"
 										title={member.latest_submitted_at
 											? formatEpoch(member.latest_submitted_at)
 											: ''}
@@ -481,8 +500,8 @@
 						</tbody>
 					</table>
 				</div>
-			</EduCard>
-			<div class="mt-3 text-xs text-gray-400">
+			</div>
+			<div class="text-xs text-[#647084] dark:text-gray-400">
 				{$i18n.t(
 					'Each student can be in only one classroom. A student already in another classroom must be removed there first; you can transfer students between your own classrooms, and an administrator can transfer across teachers.'
 				)}
@@ -496,11 +515,21 @@
 		title={$i18n.t('Add Student')}
 		busy={importing || addingStudentId !== ''}
 	>
-		<div class="flex gap-2">
-			<button class={eduSegmentClass(addMode === 'search')} on:click={() => (addMode = 'search')}>
+		<div
+			class="inline-flex rounded-lg border border-[#DCE2E9] bg-[#F7F3EA]/75 p-0.5 dark:border-gray-700 dark:bg-gray-850"
+		>
+			<button
+				type="button"
+				class={rwSegmentTab(addMode === 'search')}
+				on:click={() => (addMode = 'search')}
+			>
 				{$i18n.t('Search')}
 			</button>
-			<button class={eduSegmentClass(addMode === 'import')} on:click={() => (addMode = 'import')}>
+			<button
+				type="button"
+				class={rwSegmentTab(addMode === 'import')}
+				on:click={() => (addMode = 'import')}
+			>
 				{$i18n.t('Bulk Import Students')}
 			</button>
 		</div>
@@ -511,53 +540,63 @@
 				<input
 					bind:value={memberQuery}
 					autofocus
-					class="min-w-0 flex-1 {EDU_FIELD_CLASS}"
+					class="min-w-0 flex-1 {RW_FIELD}"
 					placeholder={$i18n.t('Search by student name or email')}
 				/>
-				<EduButton variant="primary" type="submit" disabled={searching}>
+				<button type="submit" class={RW_BTN_PRIMARY} disabled={searching}>
 					{searching ? $i18n.t('Searching...') : $i18n.t('Search')}
-				</EduButton>
+				</button>
 			</form>
 			{#if searchResults.length > 0}
 				<div class="mt-3 max-h-72 space-y-2 overflow-y-auto">
 					{#each searchResults as candidate}
-						<EduTile class="flex items-center justify-between gap-3">
+						<div class="{RW_SUBCARD} flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
 							<div class="min-w-0">
-								<div class="truncate font-medium">{candidate.name}</div>
-								<div class="truncate text-xs text-gray-500 dark:text-gray-400">
+								<div class="truncate font-medium text-[#253448] dark:text-gray-100">
+									{candidate.name}
+								</div>
+								<div class="truncate text-xs text-[#647084] dark:text-gray-400">
 									{candidate.email}
 								</div>
 							</div>
-							<EduButton
-								size="sm"
+							<button
+								type="button"
+								class={RW_BTN_PRIMARY_SM}
 								disabled={addingStudentId !== ''}
 								on:click={() => addStudent(candidate.id)}
 							>
 								{addingStudentId === candidate.id ? $i18n.t('Adding...') : $i18n.t('Add')}
-							</EduButton>
-						</EduTile>
+							</button>
+						</div>
 					{/each}
 				</div>
 			{:else if searched}
-				<div class="mt-3 text-sm text-gray-500 dark:text-gray-400">
+				<div class="mt-3 text-sm text-[#647084] dark:text-gray-400">
 					{$i18n.t('No matching students who can be added.')}
 				</div>
 			{/if}
 		{:else}
 			<textarea
 				bind:value={bulkImportInput}
-				class="mt-4 min-h-32 w-full {EDU_FIELD_CLASS}"
+				class="mt-4 min-h-32 w-full {RW_FIELD}"
 				placeholder={$i18n.t('Enter one student email or user ID per line')}
 			></textarea>
 			<div class="mt-3 flex justify-end">
-				<EduButton variant="primary" disabled={importing} on:click={bulkImportStudents}>
+				<button
+					type="button"
+					class={RW_BTN_PRIMARY}
+					disabled={importing}
+					on:click={bulkImportStudents}
+				>
 					{importing ? $i18n.t('Importing...') : $i18n.t('Import')}
-				</EduButton>
+				</button>
 			</div>
 			{#if bulkImportResult && (bulkImportResult.failed_users?.length || bulkImportResult.skipped_users?.length)}
 				<div class="mt-4 max-h-60 space-y-3 overflow-y-auto">
 					{#if bulkImportResult.failed_users?.length}
-						<EduTile tone="rose">
+						<div
+							class="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm dark:border-rose-900 dark:bg-rose-950/40"
+						>
 							<div class="mb-2 text-xs font-semibold text-rose-600 dark:text-rose-400">
 								{$i18n.t('Failed')} ({bulkImportResult.failed_users.length})
 							</div>
@@ -566,10 +605,12 @@
 									<div>{failure.value} — {$i18n.t(failure.reason)}</div>
 								{/each}
 							</div>
-						</EduTile>
+						</div>
 					{/if}
 					{#if bulkImportResult.skipped_users?.length}
-						<EduTile tone="amber">
+						<div
+							class="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm dark:border-amber-900 dark:bg-amber-950/40"
+						>
 							<div class="mb-2 text-xs font-semibold text-amber-600 dark:text-amber-400">
 								{$i18n.t('Skipped (already in this classroom)')} ({bulkImportResult.skipped_users
 									.length})
@@ -579,15 +620,18 @@
 									<div>{skipped}</div>
 								{/each}
 							</div>
-						</EduTile>
+						</div>
 					{/if}
 				</div>
 			{/if}
 		{/if}
 
 		<svelte:fragment slot="footer">
-			<EduButton disabled={importing || addingStudentId !== ''} on:click={() => (showAdd = false)}
-				>{$i18n.t('Done')}</EduButton
+			<button
+				type="button"
+				class={RW_BTN_SECONDARY}
+				disabled={importing || addingStudentId !== ''}
+				on:click={() => (showAdd = false)}>{$i18n.t('Done')}</button
 			>
 		</svelte:fragment>
 	</Modal>

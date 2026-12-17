@@ -19,12 +19,20 @@
 	import TeacherPageShell from '$lib/components/education/TeacherPageShell.svelte';
 	import LoadingState from '$lib/components/education/LoadingState.svelte';
 	import EduEvidenceDisclaimer from '$lib/components/education/EduEvidenceDisclaimer.svelte';
-	import EduButton from '$lib/components/education/EduButton.svelte';
-	import EduCard from '$lib/components/education/EduCard.svelte';
 	import EduEmpty from '$lib/components/education/EduEmpty.svelte';
 	import EduRiskBadges from '$lib/components/education/EduRiskBadges.svelte';
-	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
 	import RevisionOverviewCell from '$lib/components/education/RevisionOverviewCell.svelte';
+	import {
+		RW_BTN_SECONDARY,
+		RW_LINK,
+		RW_PANEL_HEADER,
+		RW_PAPER_SHEET,
+		RW_STATE_ERROR,
+		RW_STATE_MUTED,
+		RW_SUBCARD,
+		RW_TABLE_HEAD,
+		RW_TABLE_ROW
+	} from '$lib/components/education/authoring-styles';
 	import { assignmentTabs } from '$lib/components/education/teacher-nav';
 	import { isRevision } from '$lib/utils/task-types';
 
@@ -211,51 +219,57 @@
 	tabs={assignmentTabs(assignmentId)}
 >
 	{#if dashboard}
-		<div class="mx-auto max-w-6xl px-4 py-6">
+		<div class="mx-auto max-w-6xl space-y-5 px-4 py-5">
 			{#if dashboard.items.length === 0}
-				<EduStateCard>{$i18n.t('No submissions yet.')}</EduStateCard>
+				<div class={RW_STATE_MUTED}>{$i18n.t('No submissions yet.')}</div>
 			{:else}
 				{#if firstRead}
-					<EduCard class="mb-6">
-						<div class="text-sm font-semibold">
-							{$i18n.t('First read-through across the class')}
+					<section class="{RW_PAPER_SHEET} overflow-hidden">
+						<div class={RW_PANEL_HEADER}>
+							<div>
+								<h2 class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+									{$i18n.t('First read-through across the class')}
+								</h2>
+								<!-- 每个评分维度：第一次通读判了多少人要改，这些人提交时怎么交代的。按人数，每人取最新一轮。 -->
+								<div class="mt-0.5 text-xs text-[#647084] dark:text-gray-400">
+									{$i18n.t('{{count}} submissions with a revision list', {
+										count: firstRead.submission_count
+									})}{#if firstRead.unchanged_from_draft_count > 0}
+										· {$i18n.t('{{count}} final drafts are the same as the first draft', {
+											count: firstRead.unchanged_from_draft_count
+										})}{/if}
+								</div>
+							</div>
 						</div>
-						<!-- 每个评分维度：第一次通读判了多少人要改，这些人提交时怎么交代的。按人数，每人取最新一轮。 -->
-						<div class="mt-1 text-xs text-gray-400">
-							{$i18n.t('{{count}} submissions with a revision list', {
-								count: firstRead.submission_count
-							})}{#if firstRead.unchanged_from_draft_count > 0}
-								· {$i18n.t('{{count}} final drafts are the same as the first draft', {
-									count: firstRead.unchanged_from_draft_count
-								})}{/if}
-						</div>
-						<div class="mt-4 overflow-x-auto">
+						<div class="overflow-x-auto">
 							<table class="w-full min-w-[40rem] text-sm">
-								<thead class="text-left text-xs text-gray-500 dark:text-gray-400">
+								<thead class={RW_TABLE_HEAD}>
 									<tr>
-										<th class="py-2 pr-4 font-medium">{$i18n.t('Criterion')}</th>
-										<th class="py-2 pr-4 text-right font-medium">{$i18n.t('To fix')}</th>
-										<th class="py-2 pr-4 text-right font-medium">{$i18n.t('Could improve')}</th>
-										<th class="py-2 pr-4 text-right font-medium">{$i18n.t('Meets')}</th>
-										<th class="py-2 pr-4 font-medium"
+										<th class="px-4 py-2.5 font-medium">{$i18n.t('Criterion')}</th>
+										<th class="px-4 py-2.5 text-right font-medium">{$i18n.t('To fix')}</th>
+										<th class="px-4 py-2.5 text-right font-medium">{$i18n.t('Could improve')}</th>
+										<th class="px-4 py-2.5 text-right font-medium">{$i18n.t('Meets')}</th>
+										<th class="px-4 py-2.5 font-medium"
 											>{$i18n.t('How the "to fix" ones were handled')}</th
 										>
 									</tr>
 								</thead>
 								<tbody>
 									{#each firstRead.criteria as row (row.criterion_key)}
-										<tr class="border-t border-gray-100 dark:border-gray-800">
-											<td class="py-2.5 pr-4 text-gray-800 dark:text-gray-100">{row.label}</td>
-											<td class="py-2.5 pr-4 text-right tabular-nums font-medium">
+										<tr class={RW_TABLE_ROW}>
+											<td class="px-4 py-2.5 font-medium text-[#253448] dark:text-gray-100">
+												{row.label}
+											</td>
+											<td class="px-4 py-2.5 text-right font-medium tabular-nums">
 												{row.statuses.problem}
 											</td>
-											<td class="py-2.5 pr-4 text-right tabular-nums text-gray-500"
-												>{row.statuses.minor}</td
-											>
-											<td class="py-2.5 pr-4 text-right tabular-nums text-gray-500"
-												>{row.statuses.ok}</td
-											>
-											<td class="py-2.5 pr-4 text-xs text-gray-600 dark:text-gray-300">
+											<td class="px-4 py-2.5 text-right tabular-nums text-[#647084]">
+												{row.statuses.minor}
+											</td>
+											<td class="px-4 py-2.5 text-right tabular-nums text-[#647084]">
+												{row.statuses.ok}
+											</td>
+											<td class="px-4 py-2.5 text-xs text-[#4A596D] dark:text-gray-300">
 												{#if row.statuses.problem > 0}
 													{$i18n.t('revised {{revised}} · partly {{partly}} · kept {{kept}}', {
 														revised: row.decisions.revised,
@@ -263,14 +277,14 @@
 														kept: row.decisions.kept
 													})}
 													{#if row.claimed_untouched > 0}
-														<span class="text-gray-400">
+														<span class="text-[#647084]">
 															· {$i18n.t('{{count}} marked revised, sentence unchanged', {
 																count: row.claimed_untouched
 															})}
 														</span>
 													{/if}
 													{#if row.statuses.deferred > 0}
-														<span class="text-gray-400">
+														<span class="text-[#647084]">
 															· {$i18n.t('{{count}} never got the deferred check', {
 																count: row.statuses.deferred
 															})}
@@ -285,178 +299,205 @@
 								</tbody>
 							</table>
 						</div>
-					</EduCard>
+					</section>
 				{/if}
 
 				{#if dashboard.distributions?.challenge}
 					{@const challenge = dashboard.distributions.challenge}
-					<EduCard class="mb-6">
-						<div class="text-sm font-semibold">{$i18n.t('Where the class did not hold up')}</div>
-						<!--
-							来源占比回答「他用了多少 AI」，这一块回答「这个班普遍在哪个维度上站不住」。
-							数据是服务端两份快照比对得出的，不是客户端上报，所以这里不挂
-							EduEvidenceDisclaimer。
-						-->
-						<div class="mt-1 text-xs text-gray-400">
-							{$i18n.t('{{completed}} finished the read-through · {{skipped}} skipped it', {
-								completed: challenge.completed_students,
-								skipped: challenge.skipped_students
-							})}
-						</div>
-
-						{#if challenge.below_sample_threshold}
-							<div class="mt-2 text-xs text-amber-600 dark:text-amber-400">
-								{$i18n.t(
-									'Fewer than {{threshold}} students finished — read these as individual cases, not a class pattern.',
-									{ threshold: challenge.sample_threshold }
-								)}
-							</div>
-						{/if}
-
-						<div class="mt-4 space-y-3">
-							{#each challenge.criteria as row (row.focus_key)}
-								<div
-									class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-gray-50 px-4 py-3 dark:bg-gray-800"
-								>
-									<!-- 给一句能直接拿去讲评的话，不是三个裸数字。 -->
-									<div class="text-sm text-gray-700 dark:text-gray-200">
-										{$i18n.t(
-											'{{label}}: {{challenged}} challenged, {{unresolved}} did not hold up, {{unchanged}} of them left the sentence untouched',
-											{
-												label: row.label,
-												challenged: row.challenged,
-												unresolved: row.unresolved,
-												unchanged: row.unresolved_unchanged
-											}
-										)}
-									</div>
-									<EduButton variant="link" on:click={() => useAsNextFocus(row.focus_key)}>
-										{$i18n.t('Use as next challenge focus')}
-									</EduButton>
+					<section class="{RW_PAPER_SHEET} overflow-hidden">
+						<div class={RW_PANEL_HEADER}>
+							<div>
+								<h2 class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+									{$i18n.t('Where the class did not hold up')}
+								</h2>
+								<!--
+									来源占比回答「他用了多少 AI」，这一块回答「这个班普遍在哪个维度上站不住」。
+									数据是服务端两份快照比对得出的，不是客户端上报，所以这里不挂
+									EduEvidenceDisclaimer。
+								-->
+								<div class="mt-0.5 text-xs text-[#647084] dark:text-gray-400">
+									{$i18n.t('{{completed}} finished the read-through · {{skipped}} skipped it', {
+										completed: challenge.completed_students,
+										skipped: challenge.skipped_students
+									})}
 								</div>
-							{/each}
+							</div>
 						</div>
 
-						<div class="mt-4 border-t border-gray-200 pt-3 dark:border-gray-700">
-							{#if insight === null}
-								<EduButton disabled={insightLoading} on:click={loadInsight}>
-									{insightLoading
-										? $i18n.t('Generating...')
-										: $i18n.t('Group these into argument patterns')}
-								</EduButton>
-							{:else if insight.below_threshold}
-								<!-- 样本不足就明说，不显示半成品结论：几条文本归纳出的「类型」是噪声。 -->
-								<div class="text-xs text-gray-500 dark:text-gray-400">
+						<div class="p-4 sm:p-5">
+							{#if challenge.below_sample_threshold}
+								<div class="mb-3 text-xs text-amber-600 dark:text-amber-400">
 									{$i18n.t(
-										'Only {{count}} students finished — {{threshold}} are needed before grouping means anything.',
-										{ count: insight.sample_size, threshold: insight.threshold }
+										'Fewer than {{threshold}} students finished — read these as individual cases, not a class pattern.',
+										{ threshold: challenge.sample_threshold }
 									)}
 								</div>
-							{:else if insight.categories.length === 0}
-								<div class="text-xs text-gray-500 dark:text-gray-400">
-									{$i18n.t('No shared pattern came out of this round.')}
-								</div>
-							{:else}
-								<div class="space-y-3">
-									{#each insight.categories as category (category.name)}
-										<div>
-											<div class="text-sm font-medium text-gray-800 dark:text-gray-100">
-												{category.name}
-												<span class="ml-1.5 text-xs font-normal text-gray-400">
-													{$i18n.t('{{hits}} occurrences', { hits: category.hits })}
-												</span>
-											</div>
-											{#if category.advice}
-												<div class="mt-0.5 text-xs text-gray-600 dark:text-gray-300">
-													{category.advice}
-												</div>
-											{/if}
-											{#each category.samples as sample}
-												<div
-													class="mt-1 border-l-2 border-gray-200 pl-3 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400"
-												>
-													{sample}
-												</div>
-											{/each}
-										</div>
-									{/each}
-								</div>
-								<!-- 样例已脱敏，教师可以直接念给全班听。 -->
-								<div class="mt-3 text-xs text-gray-400">
-									{$i18n.t('Samples carry no student identity — safe to read out in class.')}
-								</div>
 							{/if}
+
+							<div class="space-y-2.5">
+								{#each challenge.criteria as row (row.focus_key)}
+									<div
+										class="{RW_SUBCARD} flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
+									>
+										<!-- 给一句能直接拿去讲评的话，不是三个裸数字。 -->
+										<div class="text-sm text-[#253448] dark:text-gray-200">
+											{$i18n.t(
+												'{{label}}: {{challenged}} challenged, {{unresolved}} did not hold up, {{unchanged}} of them left the sentence untouched',
+												{
+													label: row.label,
+													challenged: row.challenged,
+													unresolved: row.unresolved,
+													unchanged: row.unresolved_unchanged
+												}
+											)}
+										</div>
+										<button
+											type="button"
+											class={RW_LINK}
+											on:click={() => useAsNextFocus(row.focus_key)}
+										>
+											{$i18n.t('Use as next challenge focus')}
+										</button>
+									</div>
+								{/each}
+							</div>
+
+							<div class="mt-4 border-t border-[#E5EAF0] pt-3.5 dark:border-gray-800">
+								{#if insight === null}
+									<button
+										type="button"
+										class={RW_BTN_SECONDARY}
+										disabled={insightLoading}
+										on:click={loadInsight}
+									>
+										{insightLoading
+											? $i18n.t('Generating...')
+											: $i18n.t('Group these into argument patterns')}
+									</button>
+								{:else if insight.below_threshold}
+									<!-- 样本不足就明说，不显示半成品结论：几条文本归纳出的「类型」是噪声。 -->
+									<div class="text-xs text-[#647084] dark:text-gray-400">
+										{$i18n.t(
+											'Only {{count}} students finished — {{threshold}} are needed before grouping means anything.',
+											{ count: insight.sample_size, threshold: insight.threshold }
+										)}
+									</div>
+								{:else if insight.categories.length === 0}
+									<div class="text-xs text-[#647084] dark:text-gray-400">
+										{$i18n.t('No shared pattern came out of this round.')}
+									</div>
+								{:else}
+									<div class="space-y-3">
+										{#each insight.categories as category (category.name)}
+											<div>
+												<div class="text-sm font-medium text-[#253448] dark:text-gray-100">
+													{category.name}
+													<span class="ml-1.5 text-xs font-normal text-[#647084]">
+														{$i18n.t('{{hits}} occurrences', { hits: category.hits })}
+													</span>
+												</div>
+												{#if category.advice}
+													<div class="mt-0.5 text-xs text-[#4A596D] dark:text-gray-300">
+														{category.advice}
+													</div>
+												{/if}
+												{#each category.samples as sample}
+													<div
+														class="mt-1 border-l-2 border-[#DCE2E9] pl-3 text-xs text-[#647084] dark:border-gray-700 dark:text-gray-400"
+													>
+														{sample}
+													</div>
+												{/each}
+											</div>
+										{/each}
+									</div>
+									<!-- 样例已脱敏，教师可以直接念给全班听。 -->
+									<div class="mt-3 text-xs text-[#647084]">
+										{$i18n.t('Samples carry no student identity — safe to read out in class.')}
+									</div>
+								{/if}
+							</div>
 						</div>
-					</EduCard>
+					</section>
 				{/if}
 
 				{#if showRewrite || flagged.length > 0}
 					<div
-						class="mb-6 grid gap-4 {flagged.length > 0 && showRewrite
+						class="grid gap-5 {flagged.length > 0 && showRewrite
 							? 'lg:grid-cols-[0.9fr_1.1fr]'
 							: ''}"
 					>
 						{#if showRewrite}
-							<EduCard>
-								<div class="mb-4 text-sm font-semibold">{$i18n.t('Rewrite Distribution')}</div>
-								{#if rewriteLevels.every(([, count]) => count === 0)}
-									<EduEmpty>{$i18n.t('No tracked import segments yet.')}</EduEmpty>
-								{:else}
-									<div class="space-y-3">
-										{#each rewriteLevels as [level, count]}
-											<div>
-												<div
-													class="mb-1 flex items-center justify-between text-sm text-gray-700 dark:text-gray-300"
-												>
-													<span>{getRewriteLevelLabel(level, t)}</span>
-													<span class="tabular-nums">{count}</span>
-												</div>
-												<div class="h-2 rounded-full bg-gray-100 dark:bg-gray-800">
+							<section class="{RW_PAPER_SHEET} overflow-hidden">
+								<div class={RW_PANEL_HEADER}>
+									<h2 class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+										{$i18n.t('Rewrite Distribution')}
+									</h2>
+								</div>
+								<div class="p-4 sm:p-5">
+									{#if rewriteLevels.every(([, count]) => count === 0)}
+										<EduEmpty>{$i18n.t('No tracked import segments yet.')}</EduEmpty>
+									{:else}
+										<div class="space-y-3">
+											{#each rewriteLevels as [level, count]}
+												<div>
 													<div
-														class="h-2 rounded-full bg-black dark:bg-gray-100"
-														style={`width: ${(count / rewriteTotal) * 100}%`}
-													></div>
+														class="mb-1 flex items-center justify-between text-sm text-[#253448] dark:text-gray-300"
+													>
+														<span>{getRewriteLevelLabel(level, t)}</span>
+														<span class="tabular-nums">{count}</span>
+													</div>
+													<div class="h-2 rounded-full bg-[#EEF1F5] dark:bg-gray-800">
+														<div
+															class="h-2 rounded-full bg-[#20406A] dark:bg-sky-400"
+															style={`width: ${(count / rewriteTotal) * 100}%`}
+														></div>
+													</div>
 												</div>
-											</div>
-										{/each}
-									</div>
-								{/if}
-							</EduCard>
+											{/each}
+										</div>
+									{/if}
+								</div>
+							</section>
 						{/if}
 
 						{#if flagged.length > 0}
-							<EduCard>
-								<div class="text-sm font-semibold">{$i18n.t('Look at these first')}</div>
-								<EduEvidenceDisclaimer class="mb-4 mt-1.5" />
-								<div class="space-y-2">
-									{#each flagged as item}
-										<a
-											href={`/teacher/submissions/${item.submission_id}`}
-											class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-gray-200 px-4 py-3 text-sm transition hover:border-gray-400 dark:border-gray-800 dark:hover:border-gray-600"
-										>
-											<span class="font-medium text-gray-900 dark:text-gray-100"
-												>{item.student_name}</span
-											>
-											<EduRiskBadges summary={item.risk_summary} />
-										</a>
-									{/each}
+							<section class="{RW_PAPER_SHEET} overflow-hidden">
+								<div class={RW_PANEL_HEADER}>
+									<h2 class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+										{$i18n.t('Look at these first')}
+									</h2>
 								</div>
-							</EduCard>
+								<div class="p-4 sm:p-5">
+									<EduEvidenceDisclaimer class="mb-3.5" />
+									<div class="space-y-2">
+										{#each flagged as item}
+											<a
+												href={`/teacher/submissions/${item.submission_id}`}
+												class="{RW_SUBCARD} flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm transition hover:border-[#20406A]/50 dark:hover:border-gray-600"
+											>
+												<span class="font-medium text-[#253448] dark:text-gray-100"
+													>{item.student_name}</span
+												>
+												<EduRiskBadges summary={item.risk_summary} />
+											</a>
+										{/each}
+									</div>
+								</div>
+							</section>
 						{/if}
 					</div>
 				{/if}
 
-				<EduCard padding="none">
-					<div
-						class="border-b border-gray-100 px-4 py-3 text-sm font-semibold dark:border-gray-800"
-					>
-						{$i18n.t('How each submission was written')}
+				<div class="{RW_PAPER_SHEET} overflow-hidden">
+					<div class={RW_PANEL_HEADER}>
+						<h2 class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+							{$i18n.t('How each submission was written')}
+						</h2>
 					</div>
 					<div class="overflow-x-auto">
 						<table class="w-full min-w-[44rem] text-sm">
-							<thead
-								class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-							>
+							<thead class={RW_TABLE_HEAD}>
 								<tr>
 									{#each columns as column}
 										<th
@@ -471,7 +512,7 @@
 										>
 											<button
 												type="button"
-												class="inline-flex items-center gap-1 hover:text-gray-900 dark:hover:text-gray-100"
+												class="inline-flex items-center gap-1 hover:text-[#20406A] dark:hover:text-gray-100"
 												on:click={() => setSort(column.key)}
 											>
 												{$i18n.t(column.label)}
@@ -487,34 +528,40 @@
 							<tbody>
 								{#each sortedItems as item (item.submission_id)}
 									<tr
-										class="cursor-pointer border-t border-gray-100 transition hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/60"
+										class="cursor-pointer {RW_TABLE_ROW}"
 										on:click={(event) =>
 											navigateTableRow(event, `/teacher/submissions/${item.submission_id}`)}
 									>
 										<td class="px-4 py-3 font-medium">
 											<a
 												href={`/teacher/submissions/${item.submission_id}`}
-												class="hover:underline"
+												class="text-[#253448] hover:text-[#20406A] hover:underline dark:text-gray-100 dark:hover:text-sky-300"
 											>
 												{item.student_name}
 											</a>
 										</td>
-										<td class="px-4 py-3 text-right tabular-nums"
+										<td class="px-4 py-3 text-right tabular-nums text-[#253448] dark:text-gray-200"
 											>{item.source_stats.user_typed_chars ?? 0}</td
 										>
 										{#if isReviseDraft}
-											<td class="px-4 py-3 text-right tabular-nums">
+											<td
+												class="px-4 py-3 text-right tabular-nums text-[#253448] dark:text-gray-200"
+											>
 												{item.risk_summary?.external_paste_chars ?? 0}
 											</td>
 										{:else}
-											<td class="px-4 py-3 text-right tabular-nums"
+											<td
+												class="px-4 py-3 text-right tabular-nums text-[#253448] dark:text-gray-200"
 												>{item.source_stats.ai_inserted_chars ?? 0}</td
 											>
-											<td class="px-4 py-3 text-right tabular-nums"
+											<td
+												class="px-4 py-3 text-right tabular-nums text-[#253448] dark:text-gray-200"
 												>{item.source_stats.ai_pasted_chars ?? 0}</td
 											>
 										{/if}
-										<td class="px-4 py-3 text-right tabular-nums">{item.prompt_count}</td>
+										<td class="px-4 py-3 text-right tabular-nums text-[#253448] dark:text-gray-200">
+											{item.prompt_count}
+										</td>
 										<td class="px-4 py-3">
 											{#if signalScore(item) > 0}
 												<EduRiskBadges summary={item.risk_summary} />
@@ -527,7 +574,7 @@
 												<RevisionOverviewCell overview={item.revision_overview} />
 											</td>
 										{/if}
-										<td class="px-4 py-3 text-gray-600 dark:text-gray-300">
+										<td class="px-4 py-3 text-[#4A596D] dark:text-gray-300">
 											{item.has_reflection ? $i18n.t('Yes') : $i18n.t('No')}
 										</td>
 									</tr>
@@ -535,12 +582,12 @@
 							</tbody>
 						</table>
 					</div>
-				</EduCard>
+				</div>
 			{/if}
 		</div>
 	{:else if loadError}
-		<div class="mx-auto max-w-3xl px-4 py-16">
-			<EduStateCard tone="error">{loadError}</EduStateCard>
+		<div class="mx-auto max-w-3xl px-4 py-12">
+			<div class={RW_STATE_ERROR}>{loadError}</div>
 		</div>
 	{:else}
 		<LoadingState messageKey="Loading dashboard..." />

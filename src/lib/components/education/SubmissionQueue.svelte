@@ -19,12 +19,20 @@
 	} from '$lib/apis/education';
 	import { config, educationNotificationSummary } from '$lib/stores';
 	import EduBadge from './EduBadge.svelte';
-	import EduButton from './EduButton.svelte';
-	import EduCard from './EduCard.svelte';
 	import EduRiskBadges from './EduRiskBadges.svelte';
-	import EduStateCard from './EduStateCard.svelte';
 	import RevisionOverviewCell from './RevisionOverviewCell.svelte';
-	import { EDU_FILTER_FIELD_CLASS, eduFilterClass, eduSegmentClass } from './styles';
+	import {
+		RW_BTN_SECONDARY,
+		RW_FILTER_FIELD,
+		RW_PAPER_SHEET,
+		RW_SECTION_BADGE,
+		RW_STATE_ERROR,
+		RW_STATE_MUTED,
+		RW_TABLE_HEAD,
+		RW_TABLE_ROW,
+		rwFilterToggle,
+		rwSegmentTab
+	} from './authoring-styles';
 	import {
 		formatEpoch,
 		getClassroomDisplayName,
@@ -211,11 +219,14 @@
 	});
 </script>
 
-<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-	<div class="flex flex-wrap gap-2">
+<div class="{RW_PAPER_SHEET} mb-4 flex flex-wrap items-center justify-between gap-2.5 p-2.5">
+	<div
+		class="inline-flex flex-wrap gap-0.5 rounded-lg border border-[#DCE2E9] bg-[#F7F3EA]/75 p-0.5 dark:border-gray-700 dark:bg-gray-850"
+	>
 		{#each STATUS_TABS.filter((tab) => tab.value !== 'returned' || $config?.features?.enable_education_return) as tab}
 			<button
-				class={eduSegmentClass(status === tab.value)}
+				type="button"
+				class={rwSegmentTab(status === tab.value)}
 				on:click={() => selectStatus(tab.value)}
 			>
 				{$i18n.t(tab.label)}
@@ -223,7 +234,8 @@
 		{/each}
 		{#if unsubmittedCount !== null}
 			<button
-				class={eduSegmentClass(status === 'unsubmitted')}
+				type="button"
+				class={rwSegmentTab(status === 'unsubmitted')}
 				on:click={() => selectStatus('unsubmitted')}
 			>
 				{$i18n.t('Unsubmitted')} ({unsubmittedCount})
@@ -235,7 +247,7 @@
 		<div class="flex flex-wrap items-center gap-2 text-sm">
 			{#if !scoped}
 				<select
-					class={EDU_FILTER_FIELD_CLASS}
+					class={RW_FILTER_FIELD}
 					aria-label={$i18n.t('Classroom')}
 					bind:value={selectedClassroom}
 					on:change={selectClassroom}
@@ -248,7 +260,7 @@
 					{/each}
 				</select>
 				<select
-					class="max-w-56 {EDU_FILTER_FIELD_CLASS}"
+					class="max-w-56 {RW_FILTER_FIELD}"
 					aria-label={$i18n.t('Assignment')}
 					bind:value={selectedAssignment}
 					on:change={() => reload()}
@@ -260,7 +272,7 @@
 				</select>
 			{/if}
 			<select
-				class={EDU_FILTER_FIELD_CLASS}
+				class={RW_FILTER_FIELD}
 				aria-label={$i18n.t('Sort')}
 				bind:value={sortBy}
 				on:change={() => reload()}
@@ -270,7 +282,8 @@
 				<option value="burst">{$i18n.t('Sort by Large Bursts')}</option>
 			</select>
 			<button
-				class={eduFilterClass(onlySuspected, 'rose')}
+				type="button"
+				class={rwFilterToggle(onlySuspected, 'rose')}
 				aria-pressed={onlySuspected}
 				on:click={() => {
 					onlySuspected = !onlySuspected;
@@ -280,7 +293,8 @@
 				{$i18n.t('Only Suspected Imports')}
 			</button>
 			<button
-				class={eduFilterClass(onlyBursts, 'amber')}
+				type="button"
+				class={rwFilterToggle(onlyBursts, 'amber')}
 				aria-pressed={onlyBursts}
 				on:click={() => {
 					onlyBursts = !onlyBursts;
@@ -289,6 +303,12 @@
 			>
 				{$i18n.t('Only Large Bursts')}
 			</button>
+			{#if !loading && !loadError && items.length > 0}
+				<span class="ml-1 inline-flex items-center gap-1 text-xs text-[#647084] dark:text-gray-400">
+					<span class={RW_SECTION_BADGE}>{total}</span>
+					<span class="hidden sm:inline">{$i18n.t('{{count}} submissions', { count: total })}</span>
+				</span>
+			{/if}
 		</div>
 	{/if}
 </div>
@@ -296,25 +316,20 @@
 {#if status === 'unsubmitted'}
 	<slot name="unsubmitted" />
 {:else if loadError}
-	<EduStateCard tone="error">{loadError}</EduStateCard>
+	<div class={RW_STATE_ERROR}>{loadError}</div>
 {:else if loading}
-	<EduStateCard>{$i18n.t('Loading review queue...')}</EduStateCard>
+	<div class={RW_STATE_MUTED}>{$i18n.t('Loading review queue...')}</div>
 {:else if items.length === 0}
-	<EduStateCard>
+	<div class={RW_STATE_MUTED}>
 		{status === 'pending'
 			? $i18n.t('Nothing waiting for review.')
 			: $i18n.t('No submissions match the current filters.')}
-	</EduStateCard>
-{:else}
-	<div class="mb-2 text-xs text-gray-500 dark:text-gray-400">
-		{$i18n.t('{{count}} submissions', { count: total })}
 	</div>
-	<EduCard padding="none">
+{:else}
+	<div class="{RW_PAPER_SHEET} overflow-hidden">
 		<div class="overflow-x-auto">
 			<table class="w-full min-w-[44rem] text-sm">
-				<thead
-					class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-				>
+				<thead class={RW_TABLE_HEAD}>
 					<tr>
 						<th class="px-4 py-2.5 font-medium">{$i18n.t('Student')}</th>
 						<th class="px-4 py-2.5 font-medium">{$i18n.t('Submitted At')}</th>
@@ -327,14 +342,14 @@
 				<tbody>
 					{#each items as item (item.submission.id)}
 						<tr
-							class="cursor-pointer border-t border-gray-100 transition hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/60"
+							class="cursor-pointer {RW_TABLE_ROW}"
 							on:click={(event) =>
 								navigateTableRow(event, `/teacher/submissions/${item.submission.id}`)}
 						>
 							<td class="px-4 py-3">
 								<a
 									href={`/teacher/submissions/${item.submission.id}`}
-									class="font-medium text-gray-900 hover:underline dark:text-gray-100"
+									class="font-medium text-[#253448] hover:text-[#20406A] hover:underline dark:text-gray-100 dark:hover:text-sky-300"
 								>
 									{item.student_name}
 								</a>
@@ -344,7 +359,7 @@
 									</EduBadge>
 								{/if}
 								{#if !scoped}
-									<div class="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">
+									<div class="mt-0.5 truncate text-xs text-[#647084] dark:text-gray-400">
 										{item.assignment.title}
 										{#if item.classroom}
 											· {getClassroomDisplayName(item.classroom.name, t)}
@@ -353,7 +368,7 @@
 								{/if}
 							</td>
 							<td
-								class="whitespace-nowrap px-4 py-3 text-gray-600 dark:text-gray-300"
+								class="whitespace-nowrap px-4 py-3 text-[#4A596D] dark:text-gray-300"
 								title={formatEpoch(item.submission.submitted_at)}
 							>
 								{formatRelative(item.submission.submitted_at)}
@@ -364,7 +379,7 @@
 									{getReviewStatusLabel(item.review_status, t)}
 								</EduBadge>
 								{#if item.review_status === 'reviewed' && item.score !== null && item.score !== undefined}
-									<span class="ml-1.5 tabular-nums text-gray-700 dark:text-gray-200">
+									<span class="ml-1.5 font-medium tabular-nums text-[#253448] dark:text-gray-200">
 										{item.score}/{item.assignment.score_max}
 									</span>
 								{/if}
@@ -375,7 +390,7 @@
 									<span class="text-gray-300 dark:text-gray-600">—</span>
 								{/if}
 							</td>
-							<td class="px-4 py-3 text-gray-600 dark:text-gray-300">
+							<td class="px-4 py-3 text-[#4A596D] dark:text-gray-300">
 								{#if isRevision(item.assignment.task_mode)}
 									<RevisionOverviewCell overview={item.revision_overview} />
 								{:else}
@@ -394,14 +409,14 @@
 				</tbody>
 			</table>
 		</div>
-	</EduCard>
+	</div>
 
 	{#if items.length < total}
-		<div class="mt-6 flex justify-center">
-			<EduButton disabled={loadingMore} on:click={loadMore}>
+		<div class="mt-5 flex justify-center">
+			<button type="button" class={RW_BTN_SECONDARY} disabled={loadingMore} on:click={loadMore}>
 				{loadingMore ? $i18n.t('Loading...') : $i18n.t('Load More')}
 				({items.length}/{total})
-			</EduButton>
+			</button>
 		</div>
 	{/if}
 {/if}

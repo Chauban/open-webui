@@ -18,14 +18,26 @@
 		regenerateClassroomInviteCode
 	} from '$lib/apis/education';
 	import TeacherPageShell from '$lib/components/education/TeacherPageShell.svelte';
+	import TeacherStatStrip, {
+		type TeacherStatItem
+	} from '$lib/components/education/TeacherStatStrip.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import EduActionMenu from '$lib/components/education/EduActionMenu.svelte';
 	import EduBadge from '$lib/components/education/EduBadge.svelte';
-	import EduButton from '$lib/components/education/EduButton.svelte';
 	import Plus from '$lib/components/icons/Plus.svelte';
-	import EduCard from '$lib/components/education/EduCard.svelte';
-	import EduStatCard from '$lib/components/education/EduStatCard.svelte';
-	import EduStateCard from '$lib/components/education/EduStateCard.svelte';
+	import {
+		RW_BTN_PRIMARY,
+		RW_BTN_SECONDARY,
+		RW_LINK,
+		RW_PANEL_HEADER,
+		RW_PAPER_SHEET,
+		RW_SECTION_BADGE,
+		RW_STATE_ERROR,
+		RW_STATE_MUTED,
+		RW_TABLE_HEAD,
+		RW_TABLE_ROW,
+		RW_WARM_STRIP
+	} from '$lib/components/education/authoring-styles';
 	import { classroomTabs } from '$lib/components/education/teacher-nav';
 	import { formatEpoch, getClassroomDisplayName, resolveErrorMessage } from '$lib/utils/education';
 
@@ -49,6 +61,34 @@
 
 	$: pendingCount = assignments.reduce((sum, item) => sum + item.pending_review_count, 0);
 	$: returnedCount = assignments.reduce((sum, item) => sum + item.returned_count, 0);
+	$: statItems = [
+		{
+			label: 'Students',
+			value: studentCount,
+			href: `/teacher/classrooms/${classroomId}/students`
+		},
+		{
+			label: 'Assignments',
+			value: assignments.length,
+			href: `/teacher/assignments?classroom=${classroomId}`
+		},
+		{
+			label: 'To Review',
+			value: pendingCount,
+			tone: pendingCount > 0 ? ('amber' as const) : ('default' as const),
+			href: `/teacher/review?status=pending&classroom=${classroomId}`
+		},
+		...($config?.features?.enable_education_return
+			? [
+					{
+						label: 'Returned',
+						value: returnedCount,
+						hint: 'Waiting for the student to resubmit',
+						href: `/teacher/review?status=returned&classroom=${classroomId}`
+					}
+				]
+			: [])
+	] satisfies TeacherStatItem[];
 	const isPastDue = (item) => item.assignment.due_at * 1000 < Date.now();
 
 	// 没截止的按截止由近到远在前,已截止的按截止由近到远在后。
@@ -128,13 +168,14 @@
 >
 	<svelte:fragment slot="nav-actions">
 		{#if classroom}
-			<EduButton
-				variant="primary"
+			<button
+				type="button"
+				class={RW_BTN_PRIMARY}
 				on:click={() => goto(`/teacher/assignments/new?classroomId=${classroomId}`)}
 			>
 				<Plus className="size-4" strokeWidth="2.5" />
 				{$i18n.t('Create Assignment')}
-			</EduButton>
+			</button>
 			<EduActionMenu
 				items={[
 					{ label: 'Export Progress (CSV)', onClick: downloadProgress },
@@ -148,92 +189,76 @@
 		{/if}
 	</svelte:fragment>
 
-	<div class="mx-auto max-w-6xl px-4 py-6">
+	<div class="mx-auto max-w-6xl space-y-5 px-4 py-5">
 		{#if loading}
-			<EduStateCard>{$i18n.t('Loading classroom...')}</EduStateCard>
+			<div class={RW_STATE_MUTED}>{$i18n.t('Loading classroom...')}</div>
 		{:else if loadError}
-			<EduStateCard tone="error">{loadError}</EduStateCard>
+			<div class={RW_STATE_ERROR}>{loadError}</div>
 		{:else}
 			{#if studentCount === 0}
-				<EduCard tone="sky" class="mb-6">
-					<div class="text-sm font-semibold">{$i18n.t('Invite your students')}</div>
-					<div class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+				<div class="{RW_PAPER_SHEET} border-t-2 border-t-[#20406A] p-5 dark:border-t-sky-500">
+					<div class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+						{$i18n.t('Invite your students')}
+					</div>
+					<div class="mt-1 text-sm text-[#4A596D] dark:text-gray-300">
 						{$i18n.t(
 							'Students enter this code when they sign up or on the join page. You can also add them yourself under Students.'
 						)}
 					</div>
-					<div class="mt-4 flex flex-wrap items-center gap-3">
-						<div class="font-mono text-3xl font-semibold">{classroom.invite_code}</div>
-						<EduButton size="sm" on:click={copyInviteCode}>{$i18n.t('Copy Code')}</EduButton>
-						<EduButton size="sm" on:click={copyInviteLink}>{$i18n.t('Copy Invite Link')}</EduButton>
+					<div class="{RW_WARM_STRIP} mt-4 flex flex-wrap items-center gap-3 px-4 py-3">
+						<div
+							class="font-mono text-2xl font-semibold tracking-wider text-[#20406A] dark:text-sky-300"
+						>
+							{classroom.invite_code}
+						</div>
+						<div class="ml-auto flex flex-wrap gap-2">
+							<button type="button" class={RW_BTN_SECONDARY} on:click={copyInviteCode}>
+								{$i18n.t('Copy Code')}
+							</button>
+							<button type="button" class={RW_BTN_SECONDARY} on:click={copyInviteLink}>
+								{$i18n.t('Copy Invite Link')}
+							</button>
+						</div>
 					</div>
-				</EduCard>
+				</div>
 			{:else}
-				<div
-					class="mb-5 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300"
-				>
-					<span class="text-gray-500 dark:text-gray-400">{$i18n.t('Invite Code')}</span>
+				<div class="{RW_WARM_STRIP} flex flex-wrap items-center gap-2.5 px-3.5 py-2 text-xs">
+					<span class="font-medium text-[#4A596D] dark:text-gray-300">
+						{$i18n.t('Invite Code')}
+					</span>
 					<button
 						type="button"
-						class="rounded-lg px-1.5 py-0.5 font-mono font-semibold transition hover:bg-gray-100 dark:hover:bg-gray-800"
+						class="rounded-md border border-[#DCE2E9] bg-white px-2 py-0.5 font-mono font-semibold text-[#20406A] transition hover:border-[#20406A]/50 dark:border-gray-700 dark:bg-gray-850 dark:text-sky-300"
 						title={$i18n.t('Copy Code')}
 						on:click={copyInviteCode}
 					>
 						{classroom.invite_code}
 					</button>
-					<EduButton variant="link" on:click={copyInviteLink}
-						>{$i18n.t('Copy Invite Link')}</EduButton
-					>
+					<button type="button" class={RW_LINK} on:click={copyInviteLink}>
+						{$i18n.t('Copy Invite Link')}
+					</button>
 				</div>
 			{/if}
 
-			<div
-				class="mb-6 grid gap-4 sm:grid-cols-2 {$config?.features?.enable_education_return
-					? 'lg:grid-cols-4'
-					: 'lg:grid-cols-3'}"
-			>
-				<EduStatCard
-					label="Students"
-					value={studentCount}
-					href={`/teacher/classrooms/${classroomId}/students`}
-				/>
-				<EduStatCard
-					label="Assignments"
-					value={assignments.length}
-					href={`/teacher/assignments?classroom=${classroomId}`}
-				/>
-				<EduStatCard
-					label="To Review"
-					value={pendingCount}
-					tone={pendingCount > 0 ? 'amber' : 'default'}
-					href={`/teacher/review?status=pending&classroom=${classroomId}`}
-				/>
-				{#if $config?.features?.enable_education_return}
-					<EduStatCard
-						label="Returned"
-						value={returnedCount}
-						hint="Waiting for the student to resubmit"
-						href={`/teacher/review?status=returned&classroom=${classroomId}`}
-					/>
-				{/if}
-			</div>
+			<TeacherStatStrip items={statItems} />
 
-			<EduCard padding="none">
-				<div
-					class="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800"
-				>
-					<h2 class="text-sm font-semibold">{$i18n.t('Assignments')}</h2>
+			<div class="{RW_PAPER_SHEET} overflow-hidden">
+				<div class={RW_PANEL_HEADER}>
+					<div class="flex items-center gap-2">
+						<h2 class="text-sm font-semibold text-[#15314E] dark:text-gray-100">
+							{$i18n.t('Assignments')}
+						</h2>
+						<span class={RW_SECTION_BADGE}>{sortedAssignments.length}</span>
+					</div>
 				</div>
 				{#if sortedAssignments.length === 0}
-					<div class="px-4 py-6 text-sm text-gray-500 dark:text-gray-400">
+					<div class="px-4 py-8 text-center text-sm text-[#647084] dark:text-gray-400">
 						{$i18n.t('No assignments yet.')}
 					</div>
 				{:else}
 					<div class="overflow-x-auto">
 						<table class="w-full min-w-[40rem] text-sm">
-							<thead
-								class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-							>
+							<thead class={RW_TABLE_HEAD}>
 								<tr>
 									<th class="px-4 py-2.5 font-medium">{$i18n.t('Assignment')}</th>
 									<th class="px-4 py-2.5 font-medium">{$i18n.t('Due At')}</th>
@@ -246,10 +271,16 @@
 							</thead>
 							<tbody>
 								{#each sortedAssignments as item (item.assignment.id)}
+									{@const ratio =
+										item.student_count > 0
+											? Math.min(
+													100,
+													Math.round((item.submission_count / item.student_count) * 100)
+												)
+											: 0}
 									<tr
-										class="cursor-pointer border-t border-gray-100 transition hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/60 {item
-											.assignment.hidden
-											? 'bg-gray-50 text-gray-500 dark:bg-gray-900 dark:text-gray-400'
+										class="cursor-pointer {RW_TABLE_ROW} {item.assignment.hidden
+											? 'bg-[#FAFBFD] text-[#647084] dark:bg-gray-900 dark:text-gray-400'
 											: ''}"
 										on:click={(event) =>
 											navigateTableRow(event, `/teacher/assignments/${item.assignment.id}`)}
@@ -258,8 +289,8 @@
 											<a
 												href={`/teacher/assignments/${item.assignment.id}`}
 												class="font-medium hover:underline {item.assignment.hidden
-													? 'text-gray-500 dark:text-gray-400'
-													: 'text-gray-900 dark:text-gray-100'}"
+													? 'text-[#647084] dark:text-gray-400'
+													: 'text-[#253448] hover:text-[#20406A] dark:text-gray-100 dark:hover:text-sky-300'}"
 											>
 												{item.assignment.title}
 											</a>
@@ -274,11 +305,11 @@
 											<span
 												class={!item.assignment.hidden && isPastDue(item)
 													? 'text-rose-600 dark:text-rose-400'
-													: ''}
+													: 'text-[#253448] dark:text-gray-200'}
 											>
 												{formatEpoch(item.assignment.due_at)}
 											</span>
-											<span class="ml-1 text-xs text-gray-400">
+											<span class="ml-1 text-xs text-[#647084] dark:text-gray-400">
 												{dayjs(item.assignment.due_at * 1000)
 													.locale($i18n.language)
 													.fromNow()}
@@ -287,10 +318,18 @@
 										<td class="px-4 py-3 text-right tabular-nums">
 											<a
 												href={`/teacher/assignments/${item.assignment.id}/submissions?status=unsubmitted`}
-												class="hover:underline"
+												class="inline-flex items-center justify-end gap-2 hover:underline"
 												title={$i18n.t('Unsubmitted')}
 											>
-												{item.submission_count}/{item.student_count}
+												<span
+													class="hidden h-1.5 w-10 overflow-hidden rounded-full bg-[#EEF1F5] sm:inline-block dark:bg-gray-800"
+												>
+													<span
+														class="block h-full rounded-full bg-[#20406A] dark:bg-sky-400"
+														style={`width: ${ratio}%`}
+													></span>
+												</span>
+												<span>{item.submission_count}/{item.student_count}</span>
 											</a>
 										</td>
 										<td class="px-4 py-3 text-right tabular-nums">
@@ -298,7 +337,7 @@
 												<a
 													href={`/teacher/assignments/${item.assignment.id}/submissions?status=pending`}
 													class="font-semibold hover:underline {item.assignment.hidden
-														? 'text-gray-500 dark:text-gray-400'
+														? 'text-[#647084] dark:text-gray-400'
 														: 'text-amber-600 dark:text-amber-400'}"
 												>
 													{item.pending_review_count}
@@ -322,7 +361,7 @@
 						</table>
 					</div>
 				{/if}
-			</EduCard>
+			</div>
 		{/if}
 	</div>
 
