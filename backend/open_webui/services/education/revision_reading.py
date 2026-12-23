@@ -47,7 +47,14 @@ from open_webui.services.education.materials import (
 log = logging.getLogger(__name__)
 
 
-def install_reading_retry_handler(request, reading_id, context):
+# 显式重读（「重新读取」）允许接管一条 running 记录的最小年龄。
+# 必须不小于前端看门狗阈值（reading-watchdog.ts 的 READING_STALL_MS = 180 秒）：
+# 看门狗在「没有任何进展满 180 秒」后才把恢复控件交还学生，此时记录年龄必然 >= 180 秒，
+# 接管一定放行；反过来，年龄不足 180 秒的记录仍可能是合法长阅读，绝不掐掉仍在正常生成的请求。
+FORCE_RECLAIM_MIN_AGE = 180
+
+
+def install_reading_retry_handler(request, reading_id, context, created_at=None):
     request.state.reading_context = context
 
     async def retrying():
@@ -55,9 +62,12 @@ def install_reading_retry_handler(request, reading_id, context):
 
         def persist():
             with get_db_context() as progress_db:
-                changed = progress_db.query(RevisionReading).filter_by(id=reading_id, status='running').update(
-                    {'context': copy.deepcopy(context)}, synchronize_session=False
-                )
+                query = progress_db.query(RevisionReading).filter_by(id=reading_id, status='running')
+                if created_at is not None:
+                    # 通用路径的 force 接管复用同一行并重置 created_at。旧请求若在接管后触发一次
+                    # 主备切换重试，绝不能用旧 context 覆盖新一次尝试的审计记录。
+                    query = query.filter(RevisionReading.created_at == created_at)
+                changed = query.update({'context': copy.deepcopy(context)}, synchronize_session=False)
                 progress_db.commit()
                 return changed
 
@@ -243,13 +253,13 @@ async def read_revision(request, user, session, assignment, form, db, dialogue):
     )
     prior_attempts = list((row.context or {}).get('attempts', [])) if row is not None else []
     now = int(time.time())
-    # 显式重读：只对已持续至少 120 秒（小于前端 180 秒看门狗）的 running 记录放行重新认领，
+    # 显式重读：只对年龄不小于看门狗阈值（FORCE_RECLAIM_MIN_AGE = 180 秒）的 running 记录放行重新认领，
     # 既不让「重新读取」在 90～300 秒窗口内静默无效，也不至于和仍在正常生成的请求双发；ready 记录永不重跑。
     force_reclaim = (
         bool(getattr(form, 'force', False))
         and row is not None
         and row.status == 'running'
-        and now - row.created_at >= 120
+        and now - row.created_at >= FORCE_RECLAIM_MIN_AGE
     )
     if row is not None and not force_reclaim and (
         row.status == 'ready' or row.status == 'running' and now - row.created_at < 300
@@ -292,7 +302,7 @@ async def read_revision(request, user, session, assignment, form, db, dialogue):
         else {}
     )
     db.commit()  # No database lock held during model generation.
-    install_reading_retry_handler(request, reading_id, context)
+    install_reading_retry_handler(request, reading_id, context, created_at=now)
     load_asset = make_bundle_loader(bundle_paths) if bundle_paths else None
     mode = resolve_multimodal_mode(
         capabilities,

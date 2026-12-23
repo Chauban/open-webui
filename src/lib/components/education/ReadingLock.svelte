@@ -10,6 +10,10 @@
 	export let stuck = false;
 	export let onReread: () => void = () => {};
 	export let onRefresh: () => void = () => {};
+	/** 这一轮等待开始的时刻（毫秒），用于实时显示已等待时间。 */
+	export let startedAt: number | undefined = undefined;
+	/** 传入时在锁定遮罩上给出「取消等待」出口；遮罩在 inert 容器之外，锁定时也点得到。 */
+	export let onCancel: (() => void) | null = null;
 	const i18n = getContext<Writable<I18nType>>('i18n');
 	const button =
 		'rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-medium hover:bg-amber-100 dark:border-amber-800 dark:hover:bg-amber-950';
@@ -21,9 +25,17 @@
 	</div>
 	{#if locked}
 		<div
-			class="absolute inset-0 z-20 flex items-center justify-center bg-white/75 px-6 backdrop-blur-[2px] dark:bg-gray-900/80"
+			class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-white/75 px-6 backdrop-blur-[2px] dark:bg-gray-900/80"
 		>
-			{#if showProgress}<ReadingProgress {retrying} />{/if}
+			{#if showProgress}<ReadingProgress {retrying} {startedAt} {onCancel} />{/if}
+			{#if !showProgress && onCancel}
+				<button
+					type="button"
+					class={button}
+					data-testid="reading-cancel"
+					on:click={() => onCancel?.()}>{$i18n.t('取消等待')}</button
+				>
+			{/if}
 		</div>
 	{/if}
 	{#if locked && stuck}

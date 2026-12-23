@@ -56,3 +56,42 @@ test('keeps the draft locked without repeating progress already shown in chat', 
 	expect((container.firstElementChild?.firstElementChild as HTMLElement).inert).toBe(false);
 	expect(container.querySelector('.absolute.inset-0')).toBeNull();
 });
+
+test('取消等待入口在 inert 容器之外，锁定时也点得到', async () => {
+	const cancel = vi.fn();
+	const { container, rerender } = render(ReadingLock, {
+		props: { locked: true, startedAt: Date.now(), onCancel: cancel },
+		context: new Map([['i18n', readable({ t: (key: string) => key })]])
+	});
+	const lockedWrapper = container.firstElementChild?.firstElementChild as HTMLElement;
+	expect(lockedWrapper.inert).toBe(true);
+	const button = screen.getByTestId('reading-cancel');
+	expect(lockedWrapper.contains(button)).toBe(false);
+	expect(button.closest('[inert]')).toBeNull();
+	await fireEvent.click(button);
+	expect(cancel).toHaveBeenCalledTimes(1);
+	// 进度已经在对话里显示时，遮罩上仍然要给出取消入口。
+	await rerender({ locked: true, showProgress: false, startedAt: Date.now(), onCancel: cancel });
+	expect(screen.queryByRole('status')).toBeNull();
+	const overlayCancel = screen.getByTestId('reading-cancel');
+	expect(overlayCancel.closest('[inert]')).toBeNull();
+	await fireEvent.click(overlayCancel);
+	expect(cancel).toHaveBeenCalledTimes(2);
+});
+
+test('锁定期间显示已等待时间，解锁后不再计时', async () => {
+	vi.useFakeTimers();
+	const { container, rerender } = render(ReadingLock, {
+		props: { locked: true, startedAt: Date.now() },
+		context: new Map([['i18n', readable({ t: (key: string) => key })]])
+	});
+	expect(screen.getByTestId('wait-elapsed').dataset.waitSeconds).toBe('0');
+	await vi.advanceTimersByTimeAsync(2000);
+	expect(screen.getByTestId('wait-elapsed').dataset.waitSeconds).toBe('2');
+	await rerender({ locked: false, startedAt: Date.now() });
+	expect(screen.queryByTestId('wait-elapsed')).toBeNull();
+	// 解锁即卸载进度组件，定时器必须跟着清掉。
+	expect(vi.getTimerCount()).toBe(0);
+	vi.useRealTimers();
+	expect(container.firstElementChild).toBeTruthy();
+});

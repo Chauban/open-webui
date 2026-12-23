@@ -2035,9 +2035,13 @@ async def _generate_chat_completion(
             diagnostics.attempts[-1].finish(error_reason(e))
         log.exception(e)
 
+        # 非超时的连接失败同样按角色脱敏：学生与教师只看得到中文「暂时不可用」，
+        # 不把上游英文品牌串（Open WebUI: Server Connection Error）露给学生。完整错误只给管理员。
+        from open_webui.utils.model_fallback import unavailable_detail
+
         raise HTTPException(
             status_code=r.status if r else 500,
-            detail=ERROR_MESSAGES.SERVER_CONNECTION_ERROR,
+            detail=unavailable_detail(user, ERROR_MESSAGES.SERVER_CONNECTION_ERROR),
         )
     finally:
         if not streaming:

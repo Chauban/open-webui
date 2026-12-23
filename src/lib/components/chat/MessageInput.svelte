@@ -142,6 +142,7 @@
 		null;
 
 	export let autoScroll = false;
+	import WaitElapsed from '$lib/components/common/WaitElapsed.svelte';
 	export let generating = false;
 	export let uploadPending = false;
 
@@ -2583,6 +2584,7 @@
 
 									{#if isActive && prompt === '' && files.length === 0}
 										<div class=" flex items-center">
+											{#if generating}<WaitElapsed className="mr-1" />{/if}
 											<Tooltip content={$i18n.t('Stop')}>
 												<button
 													aria-label={$i18n.t('Stop')}

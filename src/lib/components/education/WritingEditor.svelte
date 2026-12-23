@@ -21,7 +21,7 @@
 		| null = null;
 	const i18n: any = getContext('i18n');
 	const dispatch = createEventDispatcher();
-	const t = (key: string) => (get(i18n) as any).t(key);
+	const t = (key: string, options?: Record<string, unknown>) => (get(i18n) as any).t(key, options);
 	const extensions = writingExtensions({
 		t,
 		sessionId: () => sessionId,
@@ -29,7 +29,8 @@
 		fetchAsset,
 		hideRecognitionControls,
 		onTranscription: (metadata) =>
-			onExternalContent({ ...metadata, import_kind: 'image_transcription' })
+			onExternalContent({ ...metadata, import_kind: 'image_transcription' }),
+		onMarkdownPaste: () => toast.info(t('已按 Markdown 格式粘贴，标题、列表等已转为正文格式。'))
 	});
 	function importFiles(files: File[], source: 'paste' | 'drop') {
 		if (!editor?.isEditable) return;

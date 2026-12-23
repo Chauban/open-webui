@@ -33,6 +33,7 @@
 	import { replaceTokens, processResponseContent } from '$lib/utils';
 	import { user } from '$lib/stores';
 	import { normalizeMarkdownTables } from '$lib/utils/markdown-tables';
+	import { normalizeDisplayMath } from '$lib/utils/markdown-display-math';
 
 	import MarkdownTokens from './Markdown/MarkdownTokens.svelte';
 
@@ -75,7 +76,7 @@
 		if (processed === lastParsedContent) return;
 		lastParsedContent = processed;
 
-		tokens = marked.lexer(normalizeMarkdownTables(processed));
+		tokens = marked.lexer(normalizeDisplayMath(normalizeMarkdownTables(processed)));
 	};
 
 	// done 也要作为依赖:最后一段内容常在 done 还为假时到达、排进动画帧,done 随后变真时

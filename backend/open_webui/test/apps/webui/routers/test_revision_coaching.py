@@ -811,3 +811,80 @@ def test_force_reread_reclaims_only_stale_running_readings(education_client, mon
     assert reclaimed.status_code == 200, reclaimed.text
     assert len(calls) == 2
     assert reclaimed.json()['id'] != first['id']
+
+
+def test_force_reread_threshold_matches_the_watchdog_and_records_why_it_failed(education_client, monkeypatch):
+    import time
+
+    from open_webui.models.teaching_trials import TeachingCall
+
+    client, teacher, _, student, _, factory = education_client
+    _, sid, _ = setup(client, teacher, student)
+    calls = model_stub(monkeypatch)
+    url = f'/api/v1/writing-sessions/{sid}/readings'
+    first = client.post(url, json={'purpose': 'first_read'}).json()
+    assert first['status'] == 'ready'
+
+    def freeze(age):
+        with factory() as db:
+            db.query(RevisionReading).filter_by(id=first['id']).update(
+                {'status': 'running', 'created_at': int(time.time()) - age, 'completed_at': None}
+            )
+            db.query(TeachingCall).filter_by(id=first['id']).update({'status': 'running', 'completed_at': None})
+            db.commit()
+
+    # 120～180 秒窗口：记录仍可能是合法长阅读（最坏约 180 秒），绝不能掐掉仍在正常生成的请求。
+    freeze(150)
+    assert client.post(url, json={'purpose': 'first_read', 'force': True}).json()['id'] == first['id']
+    assert len(calls) == 1
+
+    # 年龄不小于看门狗阈值（180 秒）才放行接管。
+    assert readings.FORCE_RECLAIM_MIN_AGE == 180
+    freeze(200)
+    reclaimed = client.post(url, json={'purpose': 'first_read', 'force': True})
+    assert reclaimed.status_code == 200, reclaimed.text
+    assert len(calls) == 2
+    assert reclaimed.json()['id'] != first['id']
+
+    # 被接管的旧记录必须自己写明失败原因，否则审计链上读不出「这条为什么是 failed」。
+    with factory() as db:
+        old_call = db.get(TeachingCall, first['id'])
+        old_reading = db.get(RevisionReading, first['id'])
+        assert old_call.status == 'failed' and old_reading.status == 'failed'
+        assert old_call.context['error_type'] == 'superseded_by_force_reread'
+        assert old_reading.context['error_type'] == 'superseded_by_force_reread'
+        assert old_reading.completed_at is not None
+
+
+def test_reading_retry_callback_cannot_overwrite_a_reclaimed_attempt(education_client, monkeypatch):
+    from types import SimpleNamespace
+
+    client, teacher, _, student, _, factory = education_client
+    _, sid, _ = setup(client, teacher, student)
+    model_stub(monkeypatch)
+    url = f'/api/v1/writing-sessions/{sid}/readings'
+    first = client.post(url, json={'purpose': 'first_read'}).json()
+    assert first['status'] == 'ready'
+
+    with factory() as db:
+        db.query(RevisionReading).filter_by(id=first['id']).update(
+            {'status': 'running', 'created_at': 1000, 'context': {'attempt': 'old'}}
+        )
+        db.commit()
+
+    request = SimpleNamespace(state=SimpleNamespace())
+    monkeypatch.setattr(readings, 'get_db_context', factory)
+    readings.install_reading_retry_handler(request, first['id'], {'attempt': 'old'}, created_at=1000)
+
+    # 通用路径的 force 接管复用同一行并重置 created_at：旧请求的重试回调必须命中 0 行。
+    with factory() as db:
+        db.query(RevisionReading).filter_by(id=first['id']).update(
+            {'created_at': 2000, 'context': {'attempt': 'new'}}
+        )
+        db.commit()
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(request.state.reading_retry_callback())
+
+    with factory() as db:
+        assert db.get(RevisionReading, first['id']).context == {'attempt': 'new'}

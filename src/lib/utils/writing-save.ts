@@ -4,6 +4,8 @@ export type WritingSaveProblem = {
 	login: boolean;
 	/** 另一处已改过这份稿件：需要「重新加载最新稿件」而不是重试保存。 */
 	conflict: boolean;
+	/** 初稿已经确认过：重试保存和重新加载都解除不了，必须给出「撤回初稿重新开始」的出口。 */
+	baselineSubmitted: boolean;
 	requestId?: string;
 	field?: string;
 	retryAfterMs?: number;
@@ -42,6 +44,7 @@ export function writingSaveProblem(error: any): WritingSaveProblem {
 			code === 'draft_revision_conflict' ||
 			code === 'baseline_already_submitted' ||
 			(!code && status === 409),
+		baselineSubmitted: code === 'baseline_already_submitted',
 		retryable:
 			status === 408 ||
 			status === 429 ||

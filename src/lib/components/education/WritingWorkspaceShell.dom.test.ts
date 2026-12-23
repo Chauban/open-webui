@@ -702,6 +702,61 @@ test('重新读取带 force；服务端未重新认领时明确提示而不是�
 	);
 });
 
+async function openRunningReading() {
+	api.getRevisionReadings.mockResolvedValue([runningReading]);
+	const data = workspace(true);
+	data.initial_state.readings = [runningReading];
+	render(WritingWorkspaceShell, {
+		props: { loadWorkspace: vi.fn().mockResolvedValue(data) },
+		context
+	});
+	const editor = (await screen.findByTestId('workspace-editor')) as HTMLTextAreaElement;
+	await waitFor(() => expect(editor.readOnly).toBe(true));
+	return editor;
+}
+
+test('取消等待后聊天侧新发起的一轮回复会恢复锁定（取消状态不粘滞）', async () => {
+	const editor = await openRunningReading();
+	const [cancel] = await screen.findAllByTestId('reading-cancel');
+	expect(cancel.closest('[inert]')).toBeNull();
+	await fireEvent.click(cancel);
+	await waitFor(() => expect(editor.readOnly).toBe(false));
+	// 聊天侧新的一轮回复开始：锁定必须恢复，不能因为上次取消过就永久失效。
+	await fireEvent.click(screen.getByText('Test stream'));
+	await waitFor(() =>
+		expect((screen.getByTestId('workspace-editor') as HTMLTextAreaElement).readOnly).toBe(true)
+	);
+});
+
+test('仅由聊天流式引起的锁定不显示「取消等待」', async () => {
+	await openWriting();
+	const editor = screen.getByTestId('workspace-editor') as HTMLTextAreaElement;
+	expect(editor.readOnly).toBe(false);
+	await fireEvent.click(screen.getByText('Test stream'));
+	await waitFor(() => expect(editor.readOnly).toBe(true));
+	// 聊天区已有真正的「停止生成」，这里只隐藏遮罩的取消会误导学生以为生成已中止。
+	expect(screen.queryByTestId('reading-cancel')).toBeNull();
+	await fireEvent.click(screen.getByText('Test stream'));
+	await waitFor(() => expect(editor.readOnly).toBe(false));
+});
+
+test('取消等待后重新加载工作区仍按服务端状态恢复锁定', async () => {
+	const editor = await openRunningReading();
+	const [cancel] = await screen.findAllByTestId('reading-cancel');
+	await fireEvent.click(cancel);
+	await waitFor(() => expect(editor.readOnly).toBe(false));
+	api.autosaveWritingSession.mockRejectedValueOnce({
+		status: 409,
+		code: 'draft_revision_conflict'
+	});
+	await fireEvent.input(editor, { target: { value: '取消后继续改写的正文' } });
+	const reload = await screen.findByRole('button', { name: '重新加载最新稿件' }, { timeout: 5000 });
+	await fireEvent.click(reload);
+	await waitFor(() =>
+		expect((screen.getByTestId('workspace-editor') as HTMLTextAreaElement).readOnly).toBe(true)
+	);
+});
+
 test('被 force 接管后旧请求的返回不覆盖 readings，也不误清忙碌状态', async () => {
 	await openStuckReading();
 	const first = deferred<any>();

@@ -228,6 +228,28 @@ def test_payload_within_budget_is_sent_once(outbound, monkeypatch):
     assert json.loads(outbound.sent[0]['data'])['model'] == 'primary'
 
 
+def test_non_timeout_connection_error_is_redacted_by_role(outbound, monkeypatch):
+    from open_webui.constants import ERROR_MESSAGES
+    from open_webui.utils.model_fallback import UNAVAILABLE_FOR_NON_ADMIN
+
+    async def broken_session():
+        raise RuntimeError('connection reset by peer')
+
+    monkeypatch.setattr(openai, 'get_session', broken_session)
+
+    with pytest.raises(HTTPException) as student_error:
+        run_outbound(outbound)
+    assert student_error.value.status_code == 500
+    # 学生与教师只看得到中文「暂时不可用」，不把上游英文品牌串露给学生。
+    assert student_error.value.detail == UNAVAILABLE_FOR_NON_ADMIN
+    assert 'Open WebUI' not in student_error.value.detail
+
+    outbound.user = SimpleNamespace(id='admin', role='admin')
+    with pytest.raises(HTTPException) as admin_error:
+        run_outbound(outbound)
+    assert admin_error.value.detail == ERROR_MESSAGES.SERVER_CONNECTION_ERROR
+
+
 # --- 存稿 409 错误码 ---------------------------------------------------------
 
 
@@ -314,6 +336,85 @@ def test_deploy_script_rewrites_env_file_in_place_without_sed_i():
     assert not any('sed -i' in line for line in commands)
     assert any('cat "$tmp" > "$ENV_FILE"' in line for line in commands)
     assert any('as_app test -r "$ENV_FILE"' in line for line in commands)
+
+
+def _deploy_commands():
+    script = (Path(__file__).resolve().parents[6] / 'deploy' / 'remote.sh').read_text(encoding='utf-8')
+    return [line.split('#', 1)[0] for line in script.splitlines()]
+
+
+def _deploy_branch(commands, marker):
+    """从含 marker 的那一行起，到第一个闭合的 fi 行为止（不含）。"""
+    start = next(index for index, line in enumerate(commands) if marker in line)
+    stop = next(index for index in range(start + 1, len(commands)) if commands[index].strip() == 'fi')
+    return commands[start:stop]
+
+
+def test_deploy_script_keeps_the_only_intact_copy_when_the_overwrite_fails():
+    commands = _deploy_commands()
+    # backup.sh 不备份环境文件；cat > $ENV_FILE 中途失败会把环境文件截断，
+    # 失败分支必须留住 $tmp 这份唯一完整副本并打印路径，否则站点起不来又没有任何回滚依据。
+    assert sum('rm -f "$tmp"' in line for line in commands) == 3  # EXIT trap + sed 失败分支 + 成功分支
+    branch = _deploy_branch(commands, 'cat "$tmp" > "$ENV_FILE"')
+    failure = next(index for index, line in enumerate(branch) if '环境文件覆写失败' in line)
+    assert '$tmp' in branch[failure]
+    # 失败分支必须先解除 EXIT trap，否则 exit 1 会把唯一完整副本删掉。
+    assert any('trap - EXIT' in line for line in branch[: failure + 1])
+    tail = branch[failure:]
+    assert not any('rm -f "$tmp"' in line for line in tail)
+    assert any(line.strip().startswith('fail ') and '$tmp' in line for line in tail)
+    # 只打印路径，绝不打印环境文件内容。
+    assert not any('cat "$tmp"' in line and 'echo' in line for line in commands)
+
+
+def test_deploy_script_does_not_offer_a_broken_tmp_for_rollback_when_sed_fails():
+    commands = _deploy_commands()
+    # sed 失败时 $ENV_FILE 未被改动、$tmp 是空或残缺文件：必须删掉它并明说环境文件没被动过，
+    # 绝不能像 cat 失败那样提示「可用 $tmp 人工回滚」，否则运维会把坏副本覆盖回完好的环境文件。
+    branch = _deploy_branch(commands, '> "$tmp"')
+    assert any('rm -f "$tmp"' in line for line in branch)
+    assert any(line.strip().startswith('fail ') and '未被改动' in line for line in branch)
+    assert not any('回滚' in line for line in branch)
+    assert not any('trap - EXIT' in line for line in branch)
+
+
+def test_byte_budget_env_enforces_the_connection_level_floor(monkeypatch):
+    import open_webui.env as env_module
+
+    default = 48 * 1024 * 1024
+    # 把 48 MiB 误写成 48 字节：不能照单全收，否则该实例所有对话请求都 413。
+    for raw in ('48', '512', '1023'):
+        monkeypatch.setenv('OPENAI_MAX_PAYLOAD_BYTES', raw)
+        assert env_module._positive_int_env('OPENAI_MAX_PAYLOAD_BYTES', default, minimum=1024) == default
+    monkeypatch.setenv('OPENAI_MAX_PAYLOAD_BYTES', '1024')
+    assert env_module._positive_int_env('OPENAI_MAX_PAYLOAD_BYTES', default, minimum=1024) == 1024
+    # 不传 minimum 时行为不变（仍只拒绝 <= 0）。
+    monkeypatch.setenv('OPENAI_MAX_PAYLOAD_BYTES', '48')
+    assert env_module._positive_int_env('OPENAI_MAX_PAYLOAD_BYTES', default) == 48
+
+
+def test_byte_budget_constants_declare_the_floor():
+    import inspect
+
+    import open_webui.env as env_module
+
+    source = inspect.getsource(env_module)
+    assert (
+        "CHAT_IMAGE_INLINE_MAX_BYTES = _positive_int_env('CHAT_IMAGE_INLINE_MAX_BYTES', 24 * 1024 * 1024, minimum=1024)"
+        in source
+    )
+    assert (
+        "OPENAI_MAX_PAYLOAD_BYTES = _positive_int_env('OPENAI_MAX_PAYLOAD_BYTES', 48 * 1024 * 1024, minimum=1024)"
+        in source
+    )
+
+
+def test_underscore_separated_integers_are_not_treated_as_typos(monkeypatch):
+    import open_webui.env as env_module
+
+    # Python 的 int() 接受下划线写法，1_6 就是 16，不该被当成写错而回退默认值。
+    monkeypatch.setenv('CHAT_IMAGE_INLINE_MAX_COUNT', '1_6')
+    assert env_module._positive_int_env('CHAT_IMAGE_INLINE_MAX_COUNT', 16) == 16
 
 
 # --- 整型环境变量与连接级预算的健壮性 ----------------------------------------

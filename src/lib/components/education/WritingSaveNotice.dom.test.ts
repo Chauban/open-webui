@@ -37,3 +37,44 @@ test('非冲突失败不显示重新加载最新稿件', () => {
 	expect(screen.queryByRole('button', { name: '重新加载最新稿件' })).toBeNull();
 	expect(screen.getByRole('button', { name: '重试保存' })).toBeTruthy();
 });
+
+test('初稿已确认时给出明确指引和撤回初稿出口，重试与重新加载都不是出路', async () => {
+	const withdraw = vi.fn();
+	render(WritingSaveNotice, {
+		props: {
+			problem: {
+				message: '这份初稿已经确认过',
+				retryable: false,
+				login: false,
+				conflict: true,
+				baselineSubmitted: true
+			},
+			canWithdrawDraft: true,
+			onWithdrawDraft: withdraw
+		},
+		context
+	});
+	expect(screen.getByText(/重试保存和重新加载都解除不了/)).toBeTruthy();
+	// 初稿已确认时不再显示「另一处改过稿件」的冲突指引，避免学生按错误的路径处理。
+	expect(screen.queryByText(/另一处已经改过这份稿件/)).toBeNull();
+	await fireEvent.click(screen.getByRole('button', { name: '撤回初稿重新开始' }));
+	expect(withdraw).toHaveBeenCalledTimes(1);
+});
+
+test('此刻不允许撤回初稿时只给指引，不给撤回入口', () => {
+	render(WritingSaveNotice, {
+		props: {
+			problem: {
+				message: '这份初稿已经确认过',
+				retryable: false,
+				login: false,
+				conflict: true,
+				baselineSubmitted: true
+			},
+			canWithdrawDraft: false
+		},
+		context
+	});
+	expect(screen.getByText(/重试保存和重新加载都解除不了/)).toBeTruthy();
+	expect(screen.queryByRole('button', { name: '撤回初稿重新开始' })).toBeNull();
+});

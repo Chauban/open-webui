@@ -12,6 +12,10 @@
 	export let chatBlocked = false;
 	export let onRetry = () => {};
 	export let onReload = () => {};
+	// 初稿已确认过时，「重试保存」「重新加载最新稿件」都解除不了；真正的出口是撤回初稿重新开始。
+	// 撤回是破坏性动作，由父组件决定此刻是否允许（未批改、未提交、未锁定），这里只负责给出入口。
+	export let canWithdrawDraft = false;
+	export let onWithdrawDraft = () => {};
 	export let onLogin = () => {};
 	export let onCopy = () => {};
 	export let onDownload = () => {};
@@ -39,7 +43,12 @@
 			{:else if problem}<p class="mt-1 text-xs">
 					{$i18n.t('当前稿件已备份在本浏览器，尚未全部同步到服务器。')}
 				</p>{/if}
-			{#if problem?.conflict}<p class="mt-1">
+			{#if problem?.baselineSubmitted}<p class="mt-1">
+					{$i18n.t(
+						'这份初稿已经确认过，不能再交一次初稿。重试保存和重新加载都解除不了；请先下载或复制当前稿件，再撤回初稿重新开始，或联系老师处理。'
+					)}
+				</p>
+			{:else if problem?.conflict}<p class="mt-1">
 					{$i18n.t(
 						'另一处已经改过这份稿件。重新加载会换成服务器上的最新版本；当前未同步的内容会留在这台浏览器的备份里。'
 					)}
@@ -65,6 +74,11 @@
 						class={button}
 						disabled={busy || readonly}
 						on:click={onReload}>{$i18n.t('重新加载最新稿件')}</button
+					>{/if}
+				{#if problem?.baselineSubmitted && canWithdrawDraft}<button
+						class={button}
+						disabled={busy || readonly}
+						on:click={onWithdrawDraft}>{$i18n.t('撤回初稿重新开始')}</button
 					>{/if}
 				<button class={button} on:click={onCopy}>{$i18n.t('复制全文')}</button>
 				<button class={button} on:click={onDownload}>{$i18n.t('下载文字备份')}</button>

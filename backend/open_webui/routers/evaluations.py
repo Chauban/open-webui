@@ -1,11 +1,13 @@
 import logging
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.events import EVENTS, publish_event
-from open_webui.internal.db import get_async_session
+from open_webui.internal.db import get_async_db_context, get_async_session
+from open_webui.models.chats import Chats
 from open_webui.models.config import Config
 from open_webui.models.feedbacks import (
     FeedbackForm,
@@ -26,6 +28,98 @@ log = logging.getLogger(__name__)
 
 
 router = APIRouter()
+
+# 点踩自动附带的运行上下文快照只看最近 10 分钟内的教学模型不可用通知。
+RUNTIME_CONTEXT_WINDOW_SECONDS = 600
+TEACHING_MODEL_UNAVAILABLE = 'teaching_model_unavailable'
+
+
+def _short_text(value, limit: int = 200):
+    """只保留可安全入库的短标识；非字符串一律丢弃，绝不把正文或错误原文带进来。"""
+    return value[:limit] if isinstance(value, str) and value else None
+
+
+def _message_runtime_facts(message: dict, messages: dict) -> dict:
+    """从一条已归属的消息里取非敏感运行元数据。
+
+    严禁写入：消息正文、错误原文、密钥、连接凭据、学生 PII。error 只保留粗粒度类型。
+    """
+    error = message.get('error')
+    error_type = None
+    if isinstance(error, dict):
+        error_type = _short_text(error.get('type') or error.get('code'), 80) or 'unknown'
+    elif error:
+        error_type = 'unknown'
+
+    latency_ms = None
+    started = message.get('timestamp')
+    parent = messages.get(message.get('parentId')) if isinstance(messages, dict) else None
+    requested = parent.get('timestamp') if isinstance(parent, dict) else None
+    if (
+        isinstance(started, (int, float))
+        and not isinstance(started, bool)
+        and isinstance(requested, (int, float))
+        and not isinstance(requested, bool)
+        and started >= requested
+    ):
+        latency_ms = int((started - requested) * 1000)
+
+    return {
+        'model_id': _short_text(message.get('model') or message.get('modelName')),
+        'has_error': bool(error),
+        'error_type': error_type,
+        'latency_ms': latency_ms,
+    }
+
+
+async def build_feedback_runtime_context(form_data: FeedbackForm, user) -> dict:
+    """点踩时自动附加的脱敏诊断快照。
+
+    只在当前用户本人的会话与消息上读取（归属校验失败即留空，防止越权探测他人会话），
+    任何查询失败都安全兜底为全空快照，绝不阻塞用户提交反馈。
+    """
+    snapshot = {
+        'model_id': None,
+        'has_error': False,
+        'error_type': None,
+        'latency_ms': None,
+        'teaching_model_unavailable_recently': False,
+    }
+    try:
+        from sqlalchemy import select
+
+        from open_webui.models.education import EducationNotification
+
+        meta = form_data.meta if isinstance(form_data.meta, dict) else {}
+        chat_id = _short_text(meta.get('chat_id'))
+        message_id = _short_text(meta.get('message_id'))
+
+        async with get_async_db_context(None) as db:
+            if chat_id and message_id:
+                chat = await Chats.get_chat_by_id_and_user_id(chat_id, user.id, db=db)
+                history = (chat.chat or {}).get('history') if chat is not None else None
+                messages = history.get('messages') if isinstance(history, dict) else None
+                message = messages.get(message_id) if isinstance(messages, dict) else None
+                if isinstance(message, dict):
+                    snapshot.update(_message_runtime_facts(message, messages))
+
+            cutoff = int(time.time()) - RUNTIME_CONTEXT_WINDOW_SECONDS
+            # 通知必须按本人过滤：只读当前用户自己的通知，绝不暴露全实例他人状态。
+            recent = await db.execute(
+                select(EducationNotification.id)
+                .where(
+                    EducationNotification.user_id == user.id,
+                    EducationNotification.type == TEACHING_MODEL_UNAVAILABLE,
+                    EducationNotification.created_at >= cutoff,
+                )
+                .limit(1)
+            )
+            snapshot['teaching_model_unavailable_recently'] = recent.scalars().first() is not None
+    except Exception:
+        # 快照只是诊断辅助：读不到就留空，绝不能让点踩提交失败。
+        log.warning('Could not build feedback runtime context snapshot', exc_info=True)
+    return snapshot
+
 
 EVALUATION_CONFIG_KEYS = {
     'ENABLE_EVALUATION_ARENA_MODELS': 'evaluation.arena.enable',
@@ -412,6 +506,11 @@ async def create_feedback(
     user=Depends(get_verified_user),
     db: AsyncSession = Depends(get_async_session),
 ):
+    # 服务端自动附加脱敏运行上下文快照；失败也不阻断提交（见 build_feedback_runtime_context）。
+    meta = dict(form_data.meta) if isinstance(form_data.meta, dict) else {}
+    meta['runtime_context'] = await build_feedback_runtime_context(form_data, user)
+    form_data = form_data.model_copy(update={'meta': meta})
+
     feedback = await Feedbacks.insert_new_feedback(user_id=user.id, form_data=form_data, db=db)
     if not feedback:
         raise HTTPException(

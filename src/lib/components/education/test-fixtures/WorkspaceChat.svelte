@@ -4,6 +4,8 @@
 	const initialChatId = chatIdProp;
 	export let revisionMode = false;
 	export let readingBusy = false;
+	// 与真实 Chat 一样双向绑定：聊天侧一轮回复流式期间为 true，结束后回到 false。
+	export let revisionResponseBusy = false;
 	export let conversationLoading = false;
 	export let showRightPanel = true;
 	export let onSelectedModelsChange;
@@ -35,6 +37,7 @@
 			}
 		}}>Test send</button
 	>
+	<button on:click={() => (revisionResponseBusy = !revisionResponseBusy)}>Test stream</button>
 	{#if sent}<span>Test sent</span>{/if}
 	{#if showRightPanel}<slot name="right-panel" />{/if}
 </div>

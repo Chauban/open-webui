@@ -70,8 +70,9 @@ const { inlineRule, blockRule } = generateRegexRules(DELIMITER_LIST);
 const isAllowedTrailing = (src: string, i: number): boolean =>
 	i >= src.length || ALLOWED_SURROUNDING_CHARS_REGEX.test(src.charAt(i));
 
+// 收尾 $$ 之后允许半角空格、制表符、中文输入法全角空格与 NBSP，再跟换行或文本结尾。
 const isBlockBoundary = (src: string, i: number): boolean =>
-	/^(?:[ \t]*\r?\n|$)/.test(src.slice(i));
+	/^(?:[ \t\u3000\u00a0]*\r?\n|$)/.test(src.slice(i));
 
 const findClosingDelimiter = (src: string, i: number): number => {
 	const len = src.length - 1;

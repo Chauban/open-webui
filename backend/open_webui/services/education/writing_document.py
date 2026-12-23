@@ -282,6 +282,14 @@ def check_document_resources(document, session_id, db):
     return by_id
 
 
+# 学生已经手写的图号前缀；导出时不再叠加，避免出现「图 1 图 1」。
+CAPTION_NUMBER_PREFIX = re.compile(r'^\s*(?:图\s*\d{1,3}|Figure\s*\d{1,3}|Fig\.?\s*\d{1,3})', re.IGNORECASE)
+
+
+def caption_has_figure_prefix(caption: str) -> bool:
+    return bool(CAPTION_NUMBER_PREFIX.match(caption or ''))
+
+
 def export_docx(document, load_image):  # noqa: C901
     """Export a self-contained Word file; resource failure fails the whole download."""
     from docx import Document
@@ -305,6 +313,8 @@ def export_docx(document, load_image):  # noqa: C901
     word.sections[0].left_margin = word.sections[0].right_margin = Inches(0.9)
     note_roots = {}
     note_ids = {}
+    # 图号按正文出现顺序从 1 递增，与前端 writingImage 节点视图保持同一套规则。
+    figure_counter = {'n': 0}
 
     def inline(paragraph, nodes):  # noqa: C901 -- Word requires a distinct encoding for each supported mark and note.
         for node in nodes:
@@ -446,11 +456,18 @@ def export_docx(document, load_image):  # noqa: C901
                 width = min(available_width * attrs.get('width', 100) / 100, 9 * ratio)
                 p = container.add_paragraph()
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p.paragraph_format.keep_with_next = bool(children)
+                p.paragraph_format.keep_with_next = True
                 p.add_run().add_picture(io.BytesIO(picture), width=Inches(width))
+                figure_counter['n'] += 1
+                caption_text = ''.join(
+                    child.get('text', '') for child in children if child.get('type') == 'text'
+                )
+                # 图注段落始终存在：正文的「见图 N」交叉引用需要这个编号才能对上。
+                caption = container.add_paragraph(style='Caption')
+                caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                if not caption_has_figure_prefix(caption_text):
+                    caption.add_run(f'图 {figure_counter["n"]} ')
                 if children:
-                    caption = container.add_paragraph(style='Caption')
-                    caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
                     inline(caption, children)
             elif kind == 'horizontalRule':
                 container.add_paragraph('────────────────')

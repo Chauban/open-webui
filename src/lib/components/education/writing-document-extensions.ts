@@ -1,5 +1,7 @@
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
-import { Fragment, Slice } from 'prosemirror-model';
+import { DOMParser as ProseMirrorDOMParser, Fragment, Slice } from 'prosemirror-model';
+import type { ResolvedPos } from 'prosemirror-model';
+import type { EditorProps } from 'prosemirror-view';
 import { AllSelection, Plugin, PluginKey } from 'prosemirror-state';
 import {
 	extractImportImages,
@@ -8,21 +10,25 @@ import {
 } from '$lib/apis/education';
 import { textDocument } from '$lib/utils/writing-document';
 import { writingAlignment } from '$lib/utils/writing-paste';
+import { captionHasFigurePrefix } from '$lib/utils/writing-references';
+import { writingMarkdownHtml } from '$lib/utils/writing-markdown';
 
 type Options = {
-	t: (key: string) => string;
+	t: (key: string, options?: Record<string, unknown>) => string;
 	sessionId: () => string;
 	submissionId?: () => string | null;
 	imageReading: () => boolean;
 	fetchAsset?: (materialId: string, asset: string) => Promise<Blob>;
 	hideRecognitionControls?: boolean;
 	onTranscription?: (metadata: Record<string, string>) => void;
+	onMarkdownPaste?: () => void;
 };
 
 const buttonClass =
 	'rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 focus-visible:outline';
 
 export const writingClipboardKey = new PluginKey('writingClipboard');
+export const writingMarkdownPasteKey = new PluginKey('writingMarkdownPaste');
 
 const storedAttributes = (defaults: Record<string, unknown>) =>
 	Object.fromEntries(
@@ -184,6 +190,23 @@ export function writingExtensions(options: Options) {
 				const contentDOM = document.createElement('figcaption');
 				contentDOM.className = 'mt-2 min-h-5 text-center text-sm text-gray-600 dark:text-gray-300';
 				contentDOM.setAttribute('aria-label', t('图注'));
+				// 自动图号前缀放在图注内容之外，学生手写的「图 N」不会被改写，也不会出现「图 1 图 1」。
+				const figurePrefix = document.createElement('span');
+				figurePrefix.className = 'mr-1 font-medium';
+				figurePrefix.setAttribute('contenteditable', 'false');
+				figurePrefix.dataset.testid = 'writing-figure-number';
+				/** 当前这张图在正文里的顺序号（从 1 开始）；取不到位置时不编号。 */
+				const figureOrdinal = () => {
+					const pos = getPos();
+					if (typeof pos !== 'number') return 0;
+					let before = 0;
+					editor.state.doc.descendants((child, childPos) => {
+						if (childPos >= pos) return false;
+						if (child.type.name === 'writingImage') before += 1;
+						return true;
+					});
+					return before + 1;
+				};
 				const details = document.createElement('details');
 				details.contentEditable = 'false';
 				details.className = 'mt-2 text-sm';
@@ -343,9 +366,15 @@ export function writingExtensions(options: Options) {
 					details
 				);
 				details.prepend(summary, hint, input);
-				dom.append(controls, img, status, contentDOM, readingNotice, details);
+				dom.append(controls, img, status, figurePrefix, contentDOM, readingNotice, details);
 				function render() {
 					dom.style.width = `${node.attrs.width}%`;
+					const ordinal = figureOrdinal();
+					figurePrefix.textContent =
+						ordinal > 0 && !captionHasFigurePrefix(node.textContent ?? '')
+							? t('图 {{n}}', { n: ordinal })
+							: '';
+					figurePrefix.hidden = figurePrefix.textContent === '';
 					controls.hidden = !editor.isEditable;
 					readingNotice.textContent =
 						options.imageReading() && node.attrs.readStatus === 'unreadable'
@@ -552,12 +581,38 @@ export function writingExtensions(options: Options) {
 			})
 		]
 	});
+	// 纯文本粘贴（Typora 源码模式、纯 .md 文本）里带明确的 Markdown 块级结构时转成富文本；
+	// 普通中文段落原样粘贴，只有块级结构才触发，单独的行内写法不触发。
+	const markdownPaste = Extension.create({
+		name: 'writingMarkdownPaste',
+		addProseMirrorPlugins() {
+			const { schema } = this.editor;
+			const parse = (text: string, $context: ResolvedPos, plain: boolean): Slice | null => {
+				// 学生明确要纯文本（Shift+粘贴）时按纯文本处理；光标在代码块里也不转换。
+				if (plain || $context.parent.type.spec.code) return null;
+				const html = writingMarkdownHtml(text);
+				if (!html) return null;
+				const body = new globalThis.DOMParser().parseFromString(html, 'text/html').body;
+				options.onMarkdownPaste?.();
+				return ProseMirrorDOMParser.fromSchema(schema).parseSlice(body, {
+					preserveWhitespace: false
+				});
+			};
+			return [
+				new Plugin({
+					key: writingMarkdownPasteKey,
+					props: { clipboardTextParser: parse as EditorProps['clipboardTextParser'] }
+				})
+			];
+		}
+	});
 	return [
 		image,
 		note,
 		placeholder,
 		alignment,
 		clipboard,
+		markdownPaste,
 		...(['superscript', 'subscript'] as const).map((name) =>
 			Mark.create({
 				name,

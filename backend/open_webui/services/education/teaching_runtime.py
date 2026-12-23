@@ -765,7 +765,7 @@ async def formal_first_read(request, user, session, assignment, form, db, dialog
 
     from open_webui.models.education_types import RevisionReading
     from open_webui.services.education.reading_conversation import append_reading_message
-    from open_webui.services.education.revision_reading import serialize_reading
+    from open_webui.services.education.revision_reading import FORCE_RECLAIM_MIN_AGE, serialize_reading
 
     # Existing successful reads deduplicate by full effective configuration and input.
     assignment = await run_in_threadpool(lock_assignment, assignment.id, db)
@@ -796,12 +796,12 @@ async def formal_first_read(request, user, session, assignment, form, db, dialog
     if old and old.status in ('ready', 'running'):
         reading = db.get(RevisionReading, old.id)
         if reading:
-            # 显式重读：只对已持续至少 120 秒（小于前端 180 秒看门狗）的 running 记录放行重新认领；
-            # ready 记录永远复用，绝不覆盖已完成的结果。
+            # 显式重读：只对年龄不小于看门狗阈值（FORCE_RECLAIM_MIN_AGE = 180 秒）的 running 记录放行
+            # 重新认领；ready 记录永远复用，绝不覆盖已完成的结果。
             reclaim = (
                 bool(getattr(form, 'force', False))
                 and old.status == 'running'
-                and int(time.time()) - reading.created_at >= 120
+                and int(time.time()) - reading.created_at >= FORCE_RECLAIM_MIN_AGE
             )
             if not reclaim:
                 result = serialize_reading(reading)
@@ -809,9 +809,13 @@ async def formal_first_read(request, user, session, assignment, form, db, dialog
                 return result
             # 显式重读接管：把陈旧的 running 记录留档为失败，既不让它继续挡住本会话的后续请求，
             # 也不让它的迟到响应覆盖新一次阅读；记录本身保留，审计链完整。
+            # 失败原因必须写进记录：只改 status 的话，审计链上读不出「这条为什么是 failed」。
             finished_at = int(time.time())
+            superseded_reason = {'error_type': 'superseded_by_force_reread', 'superseded_at': finished_at}
+            old.context = {**(old.context or {}), **superseded_reason}
             old.status = 'failed'
             old.completed_at = finished_at
+            reading.context = {**(reading.context or {}), **superseded_reason}
             reading.status = 'failed'
             reading.completed_at = finished_at
             db.commit()
@@ -851,7 +855,7 @@ async def formal_first_read(request, user, session, assignment, form, db, dialog
     )
     db.commit()
     from open_webui.services.education.revision_reading import install_reading_retry_handler
-    install_reading_retry_handler(request, reading.id, context)
+    install_reading_retry_handler(request, reading.id, context, created_at=reading.created_at)
     feedback = None
     if bundle_paths:
         context['_load_asset'] = make_bundle_loader(bundle_paths)

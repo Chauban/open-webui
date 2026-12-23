@@ -88,13 +88,23 @@ ENV_FILE=/opt/rightwrite/rightwrite.env
 if [ -f "$ENV_FILE" ] && grep -q '^WEBUI_BUILD_HASH=' "$ENV_FILE"; then
     tmp=$(mktemp) || fail "无法创建临时文件，未对齐构建号（应用已停止）"
     trap 'rm -f "$tmp"' EXIT
-    if sed "s|^WEBUI_BUILD_HASH=.*|WEBUI_BUILD_HASH=$TARGET|" "$ENV_FILE" > "$tmp" && cat "$tmp" > "$ENV_FILE"; then
-        echo "  WEBUI_BUILD_HASH 已对齐到 $TARGET"
-    else
-        fail "未能对齐 WEBUI_BUILD_HASH（应用已停止）"
+    # 两步必须分开判断：sed 失败时 $ENV_FILE 根本没被碰过，$tmp 是空或残缺文件，
+    # 拿它回滚反而会毁掉完好的环境文件；只有 cat 覆写失败（$ENV_FILE 可能已被截断）才需要留住副本。
+    if ! sed "s|^WEBUI_BUILD_HASH=.*|WEBUI_BUILD_HASH=$TARGET|" "$ENV_FILE" > "$tmp"; then
+        rm -f "$tmp"
+        fail "生成新环境文件失败，$ENV_FILE 未被改动（应用已停止）"
+    fi
+    if ! cat "$tmp" > "$ENV_FILE"; then
+        # cat > $ENV_FILE 是 O_TRUNC 原地覆写：中途 ENOSPC/EIO 会把环境文件截断，而 backup.sh
+        # 只备份数据库与 DATA_DIR、不含环境文件。失败时必须留住这份唯一完整副本并打印路径，
+        # 否则站点起不来又没有任何回滚依据。只打印路径，不打印文件内容。
+        trap - EXIT
+        echo "  环境文件覆写失败，完整副本保留在 $tmp（root 600，未删除）"
+        fail "未能对齐 WEBUI_BUILD_HASH（应用已停止；可用 $tmp 人工回滚 $ENV_FILE）"
     fi
     rm -f "$tmp"
     trap - EXIT
+    echo "  WEBUI_BUILD_HASH 已对齐到 $TARGET"
 fi
 
 step "启动应用（ExecStartPre 执行迁移）"

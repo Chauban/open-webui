@@ -68,6 +68,8 @@
 	import { selectMaterial } from '$lib/types/writing-materials';
 	import DraftBaselineStep from '$lib/components/education/DraftBaselineStep.svelte';
 	import EditorImportDialog from '$lib/components/education/EditorImportDialog.svelte';
+	import WritingReferenceCheck from '$lib/components/education/WritingReferenceCheck.svelte';
+	import { IMAGE_ACCEPT } from '$lib/utils/text-import';
 	import ThinkingSwitch from '$lib/components/education/ThinkingSwitch.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import { refreshChatList, refreshFolderChatLists } from '$lib/stores/chatList';
@@ -384,10 +386,32 @@
 		readings.some((record) => record.status === 'running') ||
 		(readingPending && readings.length === 0);
 	let chatReadingBusy = false;
+	// 学生主动取消等待后，前端不再因为服务端仍在 running 而锁死编辑器；
+	// 重新加载工作区、重新读取、刷新状态或新一次阅读（含聊天侧新发起的一轮回复）开始时恢复锁定。
+	// 后端状态机不受影响。
+	let readingDismissed = false;
 	$: readingLocked =
 		hasRevisionCoaching &&
 		!isReadOnly &&
+		!readingDismissed &&
 		(readingPending || chatReadingBusy || readings.some((record) => record.status === 'running'));
+	// 只有初读／复看（本地正在请求，或服务端仍有 running 记录）才给「取消等待」：
+	// 聊天流式期间聊天区已有真正的「停止生成」，这里的取消只隐藏遮罩、什么也停不掉，
+	// 会让学生误以为生成已中止。
+	$: readingCancelable = readingPending || readings.some((record) => record.status === 'running');
+	// 聊天侧新发起的一轮回复是一次新的等待：从 false → true 的边沿恢复锁定，取消状态不粘滞。
+	let wasChatReadingBusy = false;
+	$: if (chatReadingBusy !== wasChatReadingBusy) {
+		wasChatReadingBusy = chatReadingBusy;
+		if (chatReadingBusy) readingDismissed = false;
+	}
+	// 锁定开始的那一刻记下起点，界面上实时显示这一轮已经等了多久。
+	let readingStartedAt = 0;
+	let wasReadingLocked = false;
+	$: if (readingLocked !== wasReadingLocked) {
+		wasReadingLocked = readingLocked;
+		if (readingLocked) readingStartedAt = Date.now();
+	}
 	$: editorLocked = isReadOnly || readingLocked || Boolean(currentChatId && chatLoading);
 	// 阅读锁定看门狗：锁定期间超过阈值没有任何进展就判定「可能卡住」，把恢复控件交回给学生。
 	let readingStuck = false;
@@ -417,14 +441,36 @@
 		if (readingLocked && !chatReadingBusy) readingWatchdog.progress();
 	};
 	const rereadReading = () => {
+		readingDismissed = false;
 		rearmReadingWatchdog();
 		// 不再强行清 readingBusy（会和仍在飞的旧请求竞态）；改由 runReading 用 force 接管，
 		// 旧请求靠 readingRequestToken 失效。
-		void runReading('first_read', { force: true });
+		// 重读的是当前真正卡住的那一次阅读：写死 first_read 的话，复看 / 整段复看卡住时
+		// 会去重跑已经完成的初读，学生仍然看不到任何进展。
+		const running = readings.find((record) => record.status === 'running');
+		void runReading(running?.purpose ?? 'first_read', { force: true });
 	};
 	const refreshReadingState = () => {
+		readingDismissed = false;
 		rearmReadingWatchdog();
 		void refreshRevisionItems();
+	};
+	const cancelReading = () => {
+		// 取消只停掉前端等待：让还在飞的请求与轮询失效、界面解锁，学生可以继续编辑或重新读取。
+		// 后端那一次阅读照常跑完，状态以服务端为准，不改后端状态机。
+		readingRequestToken += 1;
+		readingBusy = false;
+		preparingReading = false;
+		stopReadingProgress?.();
+		stopReadingProgress = null;
+		if (revisionTimer) {
+			clearTimeout(revisionTimer);
+			revisionTimer = null;
+		}
+		readingWatchdog.stop();
+		readingStuck = false;
+		readingDismissed = true;
+		toast.info(t('已取消等待。AI 阅读可能仍在后台进行，可以继续编辑，也可以稍后刷新状态。'));
 	};
 	let revisionTimer: ReturnType<typeof setTimeout> | null = null;
 	const scheduleRevisionRefresh = () => {
@@ -444,6 +490,7 @@
 		}
 		// 每次请求一个单调递增的令牌：被 force 接管后，旧请求的返回与收尾都不再生效。
 		const requestToken = ++readingRequestToken;
+		readingDismissed = false;
 		readingBusy = true;
 		const baseline = writingSession.draft_baseline_at;
 		const generation = loadGeneration;
@@ -1008,6 +1055,15 @@
 	let showImportDialog = false;
 	let importDialog: EditorImportDialog;
 	let materialsRefresh = 0;
+	// 正文插图的显性入口：只负责选文件，之后整条管线仍走既有图片导入（含用途选择与数量／体积校验）。
+	let imageInput: HTMLInputElement;
+	const pickImages = () => imageInput?.click();
+	const onImagesPicked = async () => {
+		const files = Array.from(imageInput?.files ?? []);
+		if (imageInput) imageInput.value = '';
+		if (!files.length || !importDialog) return;
+		await importDialog.importFiles(files);
+	};
 	$: canImportIntoEditor = isAssignment && !needsDraftBaseline && !isReadOnly;
 
 	const insertImportedText = async (text: string, mode: 'insert' | 'replace', info: ImportInfo) => {
@@ -1241,6 +1297,8 @@
 	// 返回是否真正加载成功：失败或被更新的加载抢占都返回 false，调用方不能据此报成功。
 	const load = async (startFirstRead = false) => {
 		const generation = ++loadGeneration;
+		// 重新加载工作区会带回服务端的真实阅读状态：上一次「取消等待」不再粘滞，仍在 running 就重新锁定。
+		readingDismissed = false;
 		const token = localStorage.token;
 		try {
 			const workspace = await loadWorkspace();
@@ -1629,6 +1687,8 @@
 				onDiscard={discardBackup}
 				onDownloadBackup={(backup) => downloadWritingBackup(backup.data.document)}
 				onReload={reloadLatestDraft}
+				{canWithdrawDraft}
+				onWithdrawDraft={() => (showWithdrawDraftConfirm = true)}
 			/>
 			<ReadingLock
 				locked={readingLocked}
@@ -1639,6 +1699,8 @@
 				stuck={readingStuck}
 				onReread={rereadReading}
 				onRefresh={refreshReadingState}
+				startedAt={readingStartedAt}
+				onCancel={readingCancelable ? cancelReading : null}
 			>
 				<div
 					class="min-h-0 flex-1 overflow-y-auto px-5 py-5 {needsDraftBaseline
@@ -1670,6 +1732,15 @@
 								{#if canImportIntoEditor}
 									<EduButton
 										size="sm"
+										variant="primary"
+										class="h-9 whitespace-nowrap"
+										disabled={editorLocked}
+										on:click={pickImages}
+									>
+										{$i18n.t('插入图片')}
+									</EduButton>
+									<EduButton
+										size="sm"
 										class="h-9 whitespace-nowrap"
 										on:click={() => (showImportDialog = true)}
 									>
@@ -1691,6 +1762,7 @@
 									}}
 								/>
 							</div>
+							<WritingReferenceCheck content={noteJson} />
 							{#if isAssignment}<WritingMaterials
 									imageReadingEnabled={assignment?.image_reading_enabled === true}
 									sessionId={writingSession.id}
@@ -1908,12 +1980,16 @@
 					onDiscard={discardBackup}
 					onDownloadBackup={(backup) => downloadWritingBackup(backup.data.document)}
 					onReload={reloadLatestDraft}
+					{canWithdrawDraft}
+					onWithdrawDraft={() => (showWithdrawDraftConfirm = true)}
 				/>
 				<ReadingLock
 					locked={readingLocked}
 					stuck={readingStuck}
 					onReread={rereadReading}
 					onRefresh={refreshReadingState}
+					startedAt={readingStartedAt}
+					onCancel={readingCancelable ? cancelReading : null}
 				>
 					<div
 						class="min-h-0 flex-1 overflow-y-auto px-5 py-5 {needsDraftBaseline
@@ -1940,6 +2016,15 @@
 								{#if canImportIntoEditor}
 									<EduButton
 										size="sm"
+										variant="primary"
+										class="h-9 whitespace-nowrap"
+										disabled={editorLocked}
+										on:click={pickImages}
+									>
+										{$i18n.t('插入图片')}
+									</EduButton>
+									<EduButton
+										size="sm"
 										class="h-9 whitespace-nowrap"
 										on:click={() => (showImportDialog = true)}
 									>
@@ -1961,6 +2046,7 @@
 									}}
 								/>
 							</div>
+							<WritingReferenceCheck content={noteJson} />
 							{#if isAssignment}<WritingMaterials
 									imageReadingEnabled={assignment?.image_reading_enabled === true}
 									sessionId={writingSession.id}
@@ -2019,6 +2105,16 @@
 			</div>
 		</Modal>
 	{/if}
+
+	<input
+		bind:this={imageInput}
+		type="file"
+		accept={IMAGE_ACCEPT}
+		multiple
+		class="hidden"
+		data-testid="writing-insert-image-input"
+		on:change={onImagesPicked}
+	/>
 
 	{#if canImportIntoEditor && writingSession}
 		<EditorImportDialog

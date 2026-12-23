@@ -56,6 +56,51 @@ def test_word_structure_and_self_contained_export():
     assert DRAFT in '\n'.join(p.text for p in Document(io.BytesIO(exported)).paragraphs)
 
 
+def _figure(caption=None):
+    node = {'type': 'writingImage', 'attrs': {'materialId': 'm', 'blockId': 'b', 'width': 100}}
+    if caption is not None:
+        node['content'] = [{'type': 'text', 'text': caption}]
+    return node
+
+
+def _captions(document):
+    from docx import Document as WordDocument
+
+    word = WordDocument(io.BytesIO(export_docx(document, lambda *_: picture())))
+    return [p.text for p in word.paragraphs if p.style.name == 'Caption']
+
+
+def test_word_export_numbers_figure_captions_in_document_order():
+    document = {
+        'type': 'doc',
+        'content': [_figure('实验装置'), _figure('对照组'), _figure('结果')],
+    }
+    assert _captions(document) == ['图 1 实验装置', '图 2 对照组', '图 3 结果']
+
+
+def test_word_export_does_not_duplicate_a_hand_written_figure_number():
+    document = {
+        'type': 'doc',
+        'content': [_figure('图 1 实验装置'), _figure('Figure 2 setup'), _figure('第三张')],
+    }
+    assert _captions(document) == ['图 1 实验装置', 'Figure 2 setup', '图 3 第三张']
+
+
+def test_word_export_numbers_a_figure_without_any_caption():
+    # 正文的「见图 1」交叉引用需要一个编号才能对上，所以没有图注的图也要编号。
+    document = {'type': 'doc', 'content': [_figure(), _figure('对照组')]}
+    assert _captions(document) == ['图 1 ', '图 2 对照组']
+
+
+def test_caption_prefix_detection_matches_the_frontend_rule():
+    from open_webui.services.education.writing_document import caption_has_figure_prefix
+
+    for caption in ('图 1 实验装置', '图1 实验装置', ' Figure 2 setup', 'Fig. 3 对照', '图 12'):
+        assert caption_has_figure_prefix(caption) is True
+    for caption in ('实验装置', '示意图', '第一张图', '', '图表说明'):
+        assert caption_has_figure_prefix(caption) is False
+
+
 def test_linked_and_embedded_images_in_one_paragraph_keep_their_positions():
     from lxml import etree
 
