@@ -19,6 +19,9 @@ export const documentText = (document: WritingNode): string => {
 		if (node.type === 'text') return node.text ?? '';
 		if (node.type === 'hardBreak') return '\n';
 		if (['writingNote', 'writingPlaceholder'].includes(node.type)) return '';
+		// 公式按 LaTeX 源码投影，AI 阅读、字数与差分都能完整感知。
+		if (node.type === 'mathInline') return `$${node.attrs?.latex ?? ''}$`;
+		if (node.type === 'mathBlock') return `$$${node.attrs?.latex ?? ''}$$`;
 		return (node.content ?? [])
 			.map(render)
 			.join(['paragraph', 'heading', 'codeBlock', 'writingImage'].includes(node.type) ? '' : '\n');

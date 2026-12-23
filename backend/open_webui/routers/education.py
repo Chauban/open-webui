@@ -32,7 +32,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -250,6 +250,19 @@ class ChatMessageUpsertForm(BaseModel):
 
 class ActiveChatUpdateForm(BaseModel):
     chat_id: Optional[str] = None
+
+
+class DiscussionLedgerItemForm(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    summary: str
+    note: Optional[str] = None
+    source: Optional[str] = None
+
+
+class DiscussionLedgerUpdateForm(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    status: Optional[str] = None
+    note: Optional[str] = None
 
 
 class NotificationMarkReadForm(BaseModel):
@@ -2218,6 +2231,7 @@ async def get_assignment_workspace(
             can_switch_thinking=await _can_switch_thinking(assignment),
             **_first_read_bypass_status(assignment, session, db),
             conversation_sections=_conversation_sections(session, db),
+            discussion_ledger=_discussion_ledger(session, db),
             initial_state=initial_workspace_state(assignment, session, db, getattr(request.app.state, 'MODELS', {})),
         )
 
@@ -2235,6 +2249,7 @@ async def get_assignment_workspace(
         can_switch_thinking=await _can_switch_thinking(assignment),
         **_first_read_bypass_status(assignment, session, db),
         conversation_sections=_conversation_sections(session, db),
+        discussion_ledger=_discussion_ledger(session, db),
         initial_state=initial_workspace_state(assignment, session, db, getattr(request.app.state, 'MODELS', {})),
     )
 
@@ -2250,6 +2265,25 @@ def _first_read_bypass_status(assignment, session, db: Session) -> dict:
         'can_submit_without_first_read': bypass is not None,
         'first_read_bypass_reason': bypass['reason'] if bypass else None,
     }
+
+
+def _discussion_ledger(session, db: Session) -> list[dict]:
+    from open_webui.services.education.discussion_ledger import normalized_ledger
+
+    return normalized_ledger(_discussion_ledger_chat(session, db))
+
+
+def _discussion_ledger_chat(session, db: Session):
+    from open_webui.models.chats import Chat
+
+    chat_id = session.active_chat_id or session.chat_id
+    chat = db.get(Chat, chat_id) if chat_id else None
+    if chat is None or chat.user_id != session.owner_user_id:
+        return None
+    # 读写同一口径：台账只属于这条作业会话自己的对话，读路径同样校验 folder。
+    if chat.folder_id != session.folder_id:
+        return None
+    return chat
 
 
 def _conversation_sections(session, db: Session) -> list[dict]:
@@ -2468,6 +2502,7 @@ async def get_writing_workspace(
         can_switch_thinking=await _can_switch_thinking(assignment) if assignment else False,
         **_first_read_bypass_status(assignment, session, db),
         conversation_sections=_conversation_sections(session, db),
+        discussion_ledger=_discussion_ledger(session, db),
         initial_state=initial_workspace_state(assignment, session, db, getattr(request.app.state, 'MODELS', {})),
     )
 
@@ -3028,6 +3063,90 @@ async def upsert_writing_chat_message(
             detail='Failed to upsert chat message',
         )
     return {'ok': True}
+
+
+def _writable_discussion_ledger_chat(session, user, db: Session):
+    """台账只属于作业会话：先做归属、作业锁与可写校验，再取出唯一的 Chat。"""
+    if session.scope != 'assignment':
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail='Discussion ledger needs an assignment'
+        )
+    assignment = _get_assignment_or_404(session.assignment_id, db)
+    _ensure_assignment_access(user, assignment, db)
+    lock_assignment(assignment.id, db)
+    session = _get_workspace_session_or_404(session.id, db)
+    ensure_writing_session_writable(session, db)
+    chat = _discussion_ledger_chat(session, db)
+    if chat is None or chat.folder_id != session.folder_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail='Start the assignment conversation before recording discussion items',
+        )
+    return chat
+
+
+def _ledger_response(chat, items) -> dict:
+    from open_webui.services.education.discussion_ledger import normalized_ledger, with_ledger
+
+    chat.meta = with_ledger(chat, items)
+    return {'discussion_ledger': normalized_ledger(chat)}
+
+
+@router.get('/writing-sessions/{session_id}/discussion-ledger')
+async def get_discussion_ledger(
+    session: WritingSessionModel = Depends(require_owned_writing_session),
+    db: Session = Depends(get_session),
+):
+    return {'discussion_ledger': _discussion_ledger(session, db)}
+
+
+@router.post('/writing-sessions/{session_id}/discussion-ledger')
+async def create_discussion_ledger_item(
+    form_data: DiscussionLedgerItemForm,
+    session: WritingSessionModel = Depends(require_owned_writing_session),
+    user=Depends(get_verified_user),
+    db: Session = Depends(get_session),
+):
+    from open_webui.services.education.discussion_ledger import add_item
+
+    chat = _writable_discussion_ledger_chat(session, user, db)
+    _, items = add_item(chat, form_data.summary, form_data.note, form_data.source)
+    response = _ledger_response(chat, items)
+    db.commit()
+    return response
+
+
+@router.patch('/writing-sessions/{session_id}/discussion-ledger/{item_id}')
+async def update_discussion_ledger_item(
+    item_id: str,
+    form_data: DiscussionLedgerUpdateForm,
+    session: WritingSessionModel = Depends(require_owned_writing_session),
+    user=Depends(get_verified_user),
+    db: Session = Depends(get_session),
+):
+    from open_webui.services.education.discussion_ledger import update_item
+
+    chat = _writable_discussion_ledger_chat(session, user, db)
+    _, items = update_item(chat, item_id, form_data.status, form_data.note)
+    response = _ledger_response(chat, items)
+    db.commit()
+    return response
+
+
+@router.delete('/writing-sessions/{session_id}/discussion-ledger/{item_id}')
+async def delete_discussion_ledger_item(
+    item_id: str,
+    session: WritingSessionModel = Depends(require_owned_writing_session),
+    user=Depends(get_verified_user),
+    db: Session = Depends(get_session),
+):
+    from open_webui.services.education.discussion_ledger import delete_item
+
+    chat = _writable_discussion_ledger_chat(session, user, db)
+    items = delete_item(chat, item_id)
+    response = _ledger_response(chat, items)
+    db.commit()
+    return response
 
 
 @router.post('/writing-sessions/{session_id}/conversation-sections')

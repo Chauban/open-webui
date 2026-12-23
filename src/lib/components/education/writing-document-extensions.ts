@@ -1,8 +1,12 @@
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
+import { renderToString as katexRenderToString } from 'katex';
+import 'katex/dist/katex.min.css';
+import DOMPurify from 'dompurify';
 import { DOMParser as ProseMirrorDOMParser, Fragment, Slice } from 'prosemirror-model';
 import type { ResolvedPos } from 'prosemirror-model';
 import type { EditorProps } from 'prosemirror-view';
 import { AllSelection, Plugin, PluginKey } from 'prosemirror-state';
+import { Decoration, DecorationSet } from 'prosemirror-view';
 import {
 	extractImportImages,
 	getWritingMaterialAsset,
@@ -12,6 +16,7 @@ import { textDocument } from '$lib/utils/writing-document';
 import { writingAlignment } from '$lib/utils/writing-paste';
 import { captionHasFigurePrefix } from '$lib/utils/writing-references';
 import { writingMarkdownHtml } from '$lib/utils/writing-markdown';
+import { findQuoteRange } from '$lib/utils/writing-anchor';
 
 type Options = {
 	t: (key: string, options?: Record<string, unknown>) => string;
@@ -29,6 +34,90 @@ const buttonClass =
 
 export const writingClipboardKey = new PluginKey('writingClipboard');
 export const writingMarkdownPasteKey = new PluginKey('writingMarkdownPaste');
+export const writingAnchorHighlightKey = new PluginKey<DecorationSet>('writingAnchorHighlight');
+
+/**
+ * 公式渲染：KaTeX 关闭 trust（不执行 \\href、\\url 等可注入命令）且不抛错，
+ * 输出再过一遍 DOMPurify，恶意 LaTeX 不可能变成可执行标记。
+ */
+export const renderFormulaHtml = (latex: string, displayMode: boolean): string =>
+	DOMPurify.sanitize(
+		katexRenderToString(latex ?? '', {
+			displayMode,
+			throwOnError: false,
+			trust: false,
+			strict: 'ignore'
+		})
+	);
+
+export type AnchorHighlightRange = { from: number; to: number };
+
+const anchorStyleId = 'writing-anchor-highlight-style';
+const ensureAnchorStyle = () => {
+	if (typeof document === 'undefined' || document.getElementById(anchorStyleId)) return;
+	const style = document.createElement('style');
+	style.id = anchorStyleId;
+	style.textContent =
+		'.writing-anchor-highlight{background-color:rgba(250,204,21,.45);border-radius:2px;animation:writing-anchor-fade 3.2s ease-out forwards}' +
+		'@keyframes writing-anchor-fade{0%{background-color:rgba(250,204,21,.65)}70%{background-color:rgba(250,204,21,.45)}100%{background-color:rgba(250,204,21,0)}}';
+	document.head.append(style);
+};
+
+/** 视图层高亮：只写插件状态，绝不改文档内容，因此不会触发保存或编辑留痕。 */
+export const setAnchorHighlight = (editor: any, range: AnchorHighlightRange) => {
+	if (!editor?.view || range.from >= range.to) return false;
+	ensureAnchorStyle();
+	const decorations = DecorationSet.create(editor.state.doc, [
+		Decoration.inline(range.from, range.to, { class: 'writing-anchor-highlight' })
+	]);
+	editor.view.dispatch(
+		editor.state.tr.setMeta(writingAnchorHighlightKey, decorations).setMeta('addToHistory', false)
+	);
+	return true;
+};
+
+/** 高亮保留时长：锚点条与台账「定位原文」共用同一个计时器。 */
+export const HIGHLIGHT_MS = 4000;
+
+const highlightTimers = new WeakMap<object, ReturnType<typeof setTimeout>>();
+
+/** 清掉该编辑器上挂着的自动清除定时器；没有定时器时什么都不做。 */
+export const clearAnchorHighlightTimer = (editor: any) => {
+	if (!editor) return;
+	const timer = highlightTimers.get(editor);
+	if (timer === undefined) return;
+	clearTimeout(timer);
+	highlightTimers.delete(editor);
+};
+
+/**
+ * 在当前正文里定位原句并高亮；找不到（学生已改写）时返回 false。
+ * 定时器按 editor 实例收口在这里：先清旧再设新，锚点条与台账互不误清对方的高亮。
+ */
+export const highlightQuote = (editor: any, quote: string): boolean => {
+	const range = findQuoteRange(editor?.state?.doc, quote);
+	if (!range || !setAnchorHighlight(editor, range)) return false;
+	editor.view.dom
+		.querySelector?.('.writing-anchor-highlight')
+		?.scrollIntoView?.({ block: 'center' });
+	clearAnchorHighlightTimer(editor);
+	highlightTimers.set(
+		editor,
+		setTimeout(() => {
+			highlightTimers.delete(editor);
+			clearAnchorHighlight(editor);
+		}, HIGHLIGHT_MS)
+	);
+	return true;
+};
+
+export const clearAnchorHighlight = (editor: any) => {
+	clearAnchorHighlightTimer(editor);
+	if (!editor?.view) return;
+	editor.view.dispatch(
+		editor.state.tr.setMeta(writingAnchorHighlightKey, null).setMeta('addToHistory', false)
+	);
+};
 
 const storedAttributes = (defaults: Record<string, unknown>) =>
 	Object.fromEntries(
@@ -130,6 +219,56 @@ export function writingAssetView(
 		}
 	};
 }
+
+const BLOCK_FORMULA = /^\s*\$\$([\s\S]+?)\$\$\s*$/;
+// Pandoc 口径：开 $ 后不能是空白，闭合 $ 前不能是空白，闭合 $ 后不能紧跟数字或字母。
+// 这样 `价格 $5 和 $10`、`costs $3 to $8` 这类两个金额不会被误判成公式，单字符 `$x$` 仍然转换。
+const INLINE_FORMULA = /\$([^$\s](?:[^$\n]*?[^$\s])?)\$(?![0-9A-Za-z])/g;
+
+/**
+ * Markdown 粘贴里的公式按需转成公式节点：整段 `$$…$$` 变独立公式，
+ * 句中的 `$…$` 变行内公式；代码块里的 $ 保持原样。
+ */
+export const convertMarkdownFormulas = (body: HTMLElement): void => {
+	const owner = body.ownerDocument;
+	for (const block of Array.from(body.querySelectorAll('p, div'))) {
+		if (block.querySelector('code, pre') || block.children.length > 0) continue;
+		const match = BLOCK_FORMULA.exec(block.textContent ?? '');
+		if (!match) continue;
+		const latex = match[1].trim();
+		if (!latex) continue;
+		const formula = owner.createElement('div');
+		formula.setAttribute('data-math-block', '');
+		formula.setAttribute('data-latex', latex);
+		formula.textContent = latex;
+		block.replaceWith(formula);
+	}
+	const walker = owner.createTreeWalker(body, 4);
+	const texts: Text[] = [];
+	while (walker.nextNode()) texts.push(walker.currentNode as Text);
+	for (const text of texts) {
+		const value = text.nodeValue ?? '';
+		if (!value.includes('$')) continue;
+		if (text.parentElement?.closest('code, pre, [data-math-block], [data-math-inline]')) continue;
+		const fragment = owner.createDocumentFragment();
+		let cursor = 0;
+		for (const match of value.matchAll(INLINE_FORMULA)) {
+			const index = match.index ?? 0;
+			const latex = match[1].trim();
+			if (!latex) continue;
+			if (index > cursor) fragment.append(owner.createTextNode(value.slice(cursor, index)));
+			const formula = owner.createElement('span');
+			formula.setAttribute('data-math-inline', '');
+			formula.setAttribute('data-latex', latex);
+			formula.textContent = latex;
+			fragment.append(formula);
+			cursor = index + match[0].length;
+		}
+		if (cursor === 0) continue;
+		if (cursor < value.length) fragment.append(owner.createTextNode(value.slice(cursor)));
+		text.replaceWith(fragment);
+	}
+};
 
 export function writingExtensions(options: Options) {
 	const t = options.t;
@@ -396,7 +535,9 @@ export function writingExtensions(options: Options) {
 						Boolean(options.hideRecognitionControls) ||
 						(!options.imageReading() && !node.attrs.transcription && !node.attrs.nativeText);
 					recognize.hidden =
-						Boolean(options.hideRecognitionControls) || !editor.isEditable || !options.imageReading();
+						Boolean(options.hideRecognitionControls) ||
+						!editor.isEditable ||
+						!options.imageReading();
 					insert.hidden =
 						Boolean(options.hideRecognitionControls) ||
 						!editor.isEditable ||
@@ -544,6 +685,145 @@ export function writingExtensions(options: Options) {
 			t(node.attrs.label)
 		]
 	});
+	const mathNode = (name: 'mathInline' | 'mathBlock') =>
+		Node.create({
+			name,
+			group: name === 'mathInline' ? 'inline' : 'block',
+			inline: name === 'mathInline',
+			atom: true,
+			selectable: true,
+			addAttributes: () => ({
+				latex: {
+					default: '',
+					parseHTML: (element: HTMLElement) => element.getAttribute('data-latex') ?? '',
+					renderHTML: (attributes: Record<string, unknown>) => ({
+						'data-latex': attributes.latex
+					})
+				}
+			}),
+			parseHTML: () => [
+				{ tag: name === 'mathInline' ? 'span[data-math-inline]' : 'div[data-math-block]' }
+			],
+			renderHTML: ({ node }) => [
+				name === 'mathInline' ? 'span' : 'div',
+				{
+					[name === 'mathInline' ? 'data-math-inline' : 'data-math-block']: '',
+					'data-latex': node.attrs.latex
+				},
+				node.attrs.latex
+			],
+			// 文本投影必须与后端 document_text 逐字一致：行内 `$latex$`、块级 `$$latex$$`。
+			// 少了这一条，editor.getText() 会静默丢掉公式，来源映射与字数差分随之错位。
+			renderText: ({ node }) =>
+				name === 'mathInline' ? `$${node.attrs.latex}$` : `$$${node.attrs.latex}$$`,
+			addNodeView() {
+				return ({ node: initial, editor, getPos }) => {
+					let node = initial;
+					// 弹窗挂在 document.body 上，节点视图销毁时必须自己收掉，否则编辑器卸载后会留下孤立模态框。
+					let dialog: HTMLDialogElement | null = null;
+					const dom = document.createElement(name === 'mathInline' ? 'span' : 'div');
+					dom.className =
+						name === 'mathInline'
+							? 'writing-math writing-math-inline cursor-pointer'
+							: 'writing-math writing-math-block my-3 cursor-pointer text-center';
+					dom.contentEditable = 'false';
+					const render = () => {
+						dom.dataset.latex = node.attrs.latex;
+						dom.innerHTML = renderFormulaHtml(node.attrs.latex, name === 'mathBlock');
+						dom.setAttribute('role', 'img');
+						dom.setAttribute('aria-label', `${t('公式')}：${node.attrs.latex}`);
+					};
+					dom.onclick = () => {
+						if (!editor.isEditable) return;
+						const opened = document.createElement('dialog');
+						dialog = opened;
+						opened.className = 'w-[min(90vw,32rem)] rounded-xl bg-white p-5 dark:bg-gray-900';
+						const label = document.createElement('label');
+						label.textContent = t('编辑公式（LaTeX）');
+						const input = document.createElement('textarea');
+						input.className =
+							'mt-3 min-h-24 w-full rounded border bg-transparent p-2 font-mono text-sm';
+						input.value = node.attrs.latex;
+						input.maxLength = 4096;
+						const problem = document.createElement('p');
+						problem.className = 'mt-2 text-xs text-amber-700 dark:text-amber-300';
+						const save = document.createElement('button');
+						save.className = buttonClass;
+						save.textContent = t('Save');
+						save.onclick = () => {
+							const latex = input.value.trim();
+							if (!latex) {
+								problem.textContent = t('公式不能为空。');
+								return;
+							}
+							// 节点可能已经被删除（撤销、删除公式）：getPos() 会抛 RangeError，这里只关弹窗。
+							let pos: number | undefined;
+							try {
+								pos = getPos();
+							} catch {
+								pos = undefined;
+							}
+							if (typeof pos === 'number')
+								editor.view.dispatch(
+									editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, latex })
+								);
+							opened.close();
+						};
+						const close = document.createElement('button');
+						close.className = buttonClass;
+						close.textContent = t('Close');
+						close.onclick = () => opened.close();
+						label.append(input);
+						opened.append(label, problem, save, close);
+						opened.onclose = () => {
+							opened.remove();
+							if (dialog === opened) dialog = null;
+						};
+						document.body.append(opened);
+						opened.showModal();
+					};
+					render();
+					return {
+						dom,
+						update(next) {
+							if (next.type !== node.type) return false;
+							node = next;
+							render();
+							return true;
+						},
+						// KaTeX 生成的 DOM 不属于文档内容，任何变化都不回读进 ProseMirror。
+						ignoreMutation: () => true,
+						destroy() {
+							dialog?.remove();
+							dialog = null;
+						}
+					};
+				};
+			}
+		});
+	const anchorHighlight = Extension.create({
+		name: 'writingAnchorHighlight',
+		onDestroy() {
+			clearAnchorHighlightTimer(this.editor);
+		},
+		addProseMirrorPlugins: () => [
+			new Plugin<DecorationSet>({
+				key: writingAnchorHighlightKey,
+				state: {
+					init: () => DecorationSet.empty,
+					apply(transaction, value) {
+						const meta = transaction.getMeta(writingAnchorHighlightKey);
+						if (meta === null) return DecorationSet.empty;
+						if (meta) return meta as DecorationSet;
+						return value.map(transaction.mapping, transaction.doc);
+					}
+				},
+				props: {
+					decorations: (state) => writingAnchorHighlightKey.getState(state) ?? DecorationSet.empty
+				}
+			})
+		]
+	});
 	const alignment = Extension.create({
 		name: 'writingAlignment',
 		addGlobalAttributes: () => [
@@ -593,6 +873,7 @@ export function writingExtensions(options: Options) {
 				const html = writingMarkdownHtml(text);
 				if (!html) return null;
 				const body = new globalThis.DOMParser().parseFromString(html, 'text/html').body;
+				convertMarkdownFormulas(body);
 				options.onMarkdownPaste?.();
 				return ProseMirrorDOMParser.fromSchema(schema).parseSlice(body, {
 					preserveWhitespace: false
@@ -610,6 +891,9 @@ export function writingExtensions(options: Options) {
 		image,
 		note,
 		placeholder,
+		mathNode('mathInline'),
+		mathNode('mathBlock'),
+		anchorHighlight,
 		alignment,
 		clipboard,
 		markdownPaste,

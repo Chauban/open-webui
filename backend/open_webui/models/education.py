@@ -1704,6 +1704,8 @@ class AssignmentWorkspaceResponse(BaseModel):
     can_submit_without_first_read: bool = False
     first_read_bypass_reason: Optional[str] = None
     conversation_sections: list[dict] = Field(default_factory=list)
+    # 本轮已讨论问题台账：唯一持久化在 Chat.meta['education_discussion_ledger']。
+    discussion_ledger: list[dict] = Field(default_factory=list)
     initial_state: WorkspaceInitialState
 
 
@@ -1758,6 +1760,8 @@ class UnifiedWritingWorkspaceResponse(BaseModel):
     can_submit_without_first_read: bool = False
     first_read_bypass_reason: Optional[str] = None
     conversation_sections: list[dict] = Field(default_factory=list)
+    # 本轮已讨论问题台账：唯一持久化在 Chat.meta['education_discussion_ledger']。
+    discussion_ledger: list[dict] = Field(default_factory=list)
     initial_state: WorkspaceInitialState
 
 

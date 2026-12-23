@@ -20,11 +20,13 @@ BLOCKS = {
     'horizontalRule',
     'writingImage',
     'writingPlaceholder',
+    'mathBlock',
 }
-INLINE = {'text', 'hardBreak', 'writingNote'}
+INLINE = {'text', 'hardBreak', 'writingNote', 'mathInline'}
 CONTAINERS = {'doc', 'listItem', 'taskItem', 'tableRow', 'tableCell', 'tableHeader'}
 MARKS = {'bold', 'italic', 'underline', 'strike', 'code', 'link', 'highlight', 'superscript', 'subscript'}
 ID = re.compile(r'^[A-Za-z0-9_-]{1,80}$')
+MAX_LATEX = 4096
 
 
 def text_document(text):
@@ -101,6 +103,8 @@ def validate_document(document):  # noqa: C901
             },
             'writingNote': {'materialId', 'blockId', 'label', 'note', 'kind'},
             'writingPlaceholder': {'materialId', 'blockId', 'label'},
+            'mathInline': {'latex'},
+            'mathBlock': {'latex'},
         }.get(kind, set())
         if attrs.keys() - allowed:
             raise DocumentValidationError('Unsupported document attributes', path + '.attrs')
@@ -137,6 +141,13 @@ def validate_document(document):  # noqa: C901
                 or not isinstance(attrs.get('readDetail', ''), str)
             ):
                 raise DocumentValidationError('Invalid reading status', path + '.attrs.readStatus')
+        if kind in {'mathInline', 'mathBlock'}:
+            # 公式是原子叶节点：只有 attrs.latex，不带子节点、不带文字。
+            latex = attrs.get('latex')
+            if not isinstance(latex, str) or not latex.strip() or len(latex) > MAX_LATEX:
+                raise DocumentValidationError('Invalid formula source', path + '.attrs.latex')
+            if node.get('content'):
+                raise DocumentValidationError('A formula cannot contain other nodes', path + '.content')
         if kind == 'writingNote' and (
             not isinstance(attrs.get('kind'), str)
             or attrs.get('kind') not in {'footnote', 'endnote', 'annotation'}
@@ -240,6 +251,10 @@ def document_text(document):
             return '\n'
         if kind in {'writingNote', 'writingPlaceholder'}:
             return ''
+        if kind == 'mathInline':
+            return f"${node['attrs']['latex']}$"
+        if kind == 'mathBlock':
+            return f"$${node['attrs']['latex']}$$"
         children = [render(child) for child in node.get('content', [])]
         return ('' if kind in {'paragraph', 'heading', 'codeBlock', 'writingImage'} else '\n').join(children)
 
@@ -320,6 +335,11 @@ def export_docx(document, load_image):  # noqa: C901
         for node in nodes:
             if node['type'] == 'hardBreak':
                 paragraph.add_run().add_break()
+                continue
+            if node['type'] == 'mathInline':
+                # Word 没有原生公式输入时，保留 LaTeX 源码并用等宽字体标出，学生和老师都能读。
+                run = paragraph.add_run(f"${node['attrs']['latex']}$")
+                run.font.name = 'Consolas'
                 continue
             if node['type'] == 'writingNote':
                 attrs = node['attrs']
@@ -469,6 +489,11 @@ def export_docx(document, load_image):  # noqa: C901
                     caption.add_run(f'图 {figure_counter["n"]} ')
                 if children:
                     inline(caption, children)
+            elif kind == 'mathBlock':
+                p = container.add_paragraph()
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                run = p.add_run(f"$${attrs['latex']}$$")
+                run.font.name = 'Consolas'
             elif kind == 'horizontalRule':
                 container.add_paragraph('────────────────')
             elif kind == 'writingPlaceholder':

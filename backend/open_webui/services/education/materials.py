@@ -868,6 +868,9 @@ def _render_interleaved_parts(document: dict, load_asset) -> tuple[list[dict], s
                 out.append(child.get('text', ''))
             elif kind == 'hardBreak':
                 out.append('\n')
+            elif kind == 'mathInline':
+                # 与 document_text 同口径：行内公式按 `$latex$` 投递，AI 在识图路径下也能读到公式。
+                out.append(f"${(child.get('attrs') or {}).get('latex', '')}$")
             elif kind == 'writingNote':
                 attrs = child.get('attrs') or {}
                 label = attrs.get('label') or attrs.get('blockId') or ''
@@ -940,6 +943,10 @@ def _render_interleaved_parts(document: dict, load_asset) -> tuple[list[dict], s
             return
         if kind == 'horizontalRule':
             text_buf.append('\n────────────────\n')
+            return
+        if kind == 'mathBlock':
+            # 与 document_text 同口径：块级公式按 `$$latex$$` 投递；公式是原子叶节点，不会被下面的子节点遍历吞掉。
+            text_buf.append(f"$${attrs.get('latex', '')}$$" + '\n')
             return
         for child in node.get('content') or []:
             visit(child)

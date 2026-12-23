@@ -32,6 +32,25 @@
 			onExternalContent({ ...metadata, import_kind: 'image_transcription' }),
 		onMarkdownPaste: () => toast.info(t('已按 Markdown 格式粘贴，标题、列表等已转为正文格式。'))
 	});
+	let formulaOpen = false;
+	let formulaLatex = '';
+	function insertFormula(kind: 'mathInline' | 'mathBlock') {
+		const latex = formulaLatex.trim();
+		if (!latex) {
+			toast.error(t('公式不能为空。'));
+			return;
+		}
+		if (!editor?.isEditable) return;
+		try {
+			editor.chain().focus().insertContent({ type: kind, attrs: { latex } }).run();
+		} catch {
+			// 代码块等位置不允许公式节点，ProseMirror 会抛 ReplaceError；给温和提示而不是报错。
+			toast.info(t('当前位置不能插入公式，请先把光标移到正文段落里。'));
+			return;
+		}
+		formulaLatex = '';
+		formulaOpen = false;
+	}
 	function importFiles(files: File[], source: 'paste' | 'drop') {
 		if (!editor?.isEditable) return;
 		if (!onImportFiles) {
@@ -115,6 +134,45 @@
 		}
 	}}
 >
+	<div class="mb-2 flex flex-wrap items-center gap-2 text-xs">
+		<button
+			type="button"
+			class="rounded px-2 py-1 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+			disabled={!editor?.isEditable}
+			on:click={() => (formulaOpen = !formulaOpen)}>{t('插入公式')}</button
+		>
+		{#if formulaOpen}
+			<div class="w-full rounded border border-gray-200 p-2 dark:border-gray-700">
+				<textarea
+					bind:value={formulaLatex}
+					class="min-h-16 w-full rounded border bg-transparent p-2 font-mono text-sm"
+					maxlength="4096"
+					aria-label={t('编辑公式（LaTeX）')}
+					placeholder={t('输入 LaTeX，例如 E = mc^2')}
+				></textarea>
+				<div class="mt-2 flex flex-wrap gap-2">
+					<button
+						type="button"
+						class="rounded px-2 py-1 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+						on:click={() => insertFormula('mathInline')}>{t('插入行内公式')}</button
+					>
+					<button
+						type="button"
+						class="rounded px-2 py-1 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+						on:click={() => insertFormula('mathBlock')}>{t('插入独立公式')}</button
+					>
+					<button
+						type="button"
+						class="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+						on:click={() => {
+							formulaOpen = false;
+							formulaLatex = '';
+						}}>{t('取消')}</button
+					>
+				</div>
+			</div>
+		{/if}
+	</div>
 	<RichTextInput
 		{...$$restProps}
 		bind:editor

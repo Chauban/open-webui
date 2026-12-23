@@ -1,6 +1,8 @@
 import type { ProviderQuirk } from '$lib/utils/provider-quirks';
 import { WEBUI_API_BASE_URL, WEBUI_BUILD_HASH } from '$lib/constants';
 import type {
+	DiscussionLedgerItem,
+	DiscussionLedgerStatus,
 	EditorOperationType,
 	ReflectionAnswer,
 	ReflectionQuestion,
@@ -840,6 +842,54 @@ export const createConversationSection = async (
 		headers: withAuth(token)
 	}).then(handleJson);
 };
+
+export const getDiscussionLedger = (
+	token: string,
+	sessionId: string
+): Promise<{ discussion_ledger: DiscussionLedgerItem[] }> =>
+	fetch(`${WEBUI_API_BASE_URL}/writing-sessions/${sessionId}/discussion-ledger`, {
+		method: 'GET',
+		headers: withAuth(token)
+	}).then(handleJson);
+
+export const createDiscussionLedgerItem = (
+	token: string,
+	sessionId: string,
+	payload: { summary: string; note?: string; source?: string }
+): Promise<{ discussion_ledger: DiscussionLedgerItem[] }> =>
+	fetch(`${WEBUI_API_BASE_URL}/writing-sessions/${sessionId}/discussion-ledger`, {
+		method: 'POST',
+		headers: withAuth(token),
+		body: JSON.stringify(payload)
+	}).then(handleJson);
+
+export const updateDiscussionLedgerItem = (
+	token: string,
+	sessionId: string,
+	itemId: string,
+	payload: { status?: DiscussionLedgerStatus; note?: string }
+): Promise<{ discussion_ledger: DiscussionLedgerItem[] }> =>
+	fetch(
+		`${WEBUI_API_BASE_URL}/writing-sessions/${sessionId}/discussion-ledger/${encodeURIComponent(itemId)}`,
+		{
+			method: 'PATCH',
+			headers: withAuth(token),
+			body: JSON.stringify(payload)
+		}
+	).then(handleJson);
+
+export const deleteDiscussionLedgerItem = (
+	token: string,
+	sessionId: string,
+	itemId: string
+): Promise<{ discussion_ledger: DiscussionLedgerItem[] }> =>
+	fetch(
+		`${WEBUI_API_BASE_URL}/writing-sessions/${sessionId}/discussion-ledger/${encodeURIComponent(itemId)}`,
+		{
+			method: 'DELETE',
+			headers: withAuth(token)
+		}
+	).then(handleJson);
 
 export const getMyAssignmentSubmissions = async (token: string, assignmentId: string) => {
 	return fetch(`${WEBUI_API_BASE_URL}/assignments/${assignmentId}/me/submissions`, {

@@ -22,6 +22,8 @@
 	import { isRevision } from '$lib/utils/task-types';
 	import {
 		createConversationSection,
+		createDiscussionLedgerItem,
+		type DiscussionLedgerItem,
 		getRevisionReadings,
 		requestRevisionReading,
 		type ConversationSection,
@@ -29,6 +31,9 @@
 		type ReadingPurpose
 	} from '$lib/apis/education';
 	import ConversationSections from '$lib/components/education/ConversationSections.svelte';
+	import DiscussionLedger from '$lib/components/education/DiscussionLedger.svelte';
+	import WritingAnchorBar from '$lib/components/education/WritingAnchorBar.svelte';
+	import { highlightQuote } from './writing-document-extensions';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 	import type { WritingVersionTrigger } from '$lib/apis/education/types';
@@ -148,6 +153,25 @@
 	let isSubmitting = false;
 	let showSubmissionHistory = false;
 	// 单对话内分节：历史消息全部保留为只读留痕，服务端按最新界标裁剪发给模型的历史。
+	// 本轮已讨论问题台账：唯一持久化在服务端 Chat.meta，学生端只做展示与状态切换。
+	let discussionLedger: DiscussionLedgerItem[] = [];
+	const addQuoteToLedger = async (quote: string, source: string) => {
+		if (!writingSession?.id) return;
+		try {
+			const result = await createDiscussionLedgerItem(localStorage.token, writingSession.id, {
+				summary: quote.slice(0, 300),
+				source
+			});
+			discussionLedger = result.discussion_ledger ?? [];
+		} catch (error) {
+			console.error(error);
+			toast.error(t('台账保存失败，请重试。'));
+		}
+	};
+	const locateLedgerSummary = (summary: string) => {
+		if (!highlightQuote(editor, summary)) toast.info(t('该原句可能已被你修改。'));
+	};
+
 	let conversationSections: ConversationSection[] = [];
 	let openingSection = false;
 	// 追问对话由后端强制路由到追问模型：输入框的固定模型标签必须显示实际生效的那个模型。
@@ -1008,7 +1032,9 @@
 		// 被清掉，回填后又整体标成 user_typed，还会喂出假的「疑似未标注导入」。
 		// 挡掉这两类之后，剩下的空文档就真是学生全选删光，如实留痕。
 		if (editorLocked || !content.docChanged || content.programmatic) return;
-		const nextText = content.text ?? content.md ?? '';
+		// 正文文本一律按后端 document_text 的口径从 JSON 重算：公式投影、块分隔与首尾裁剪
+		// 都必须与服务端逐字一致，否则来源映射偏移量会整体错位、公式之后的片段被静默丢弃。
+		const nextText = content.json ? documentText(content.json) : (content.text ?? content.md ?? '');
 
 		noteJson = content.json;
 		noteHtml = content.html;
@@ -1363,6 +1389,9 @@
 			firstReadBypassReason = workspace.first_read_bypass_reason ?? null;
 			conversationSections = Array.isArray(workspace.conversation_sections)
 				? workspace.conversation_sections
+				: [];
+			discussionLedger = Array.isArray(workspace.discussion_ledger)
+				? workspace.discussion_ledger
 				: [];
 			bypassConfirmOpen = false;
 			writingSession = {
@@ -1866,6 +1895,22 @@
 								/>
 							</div>
 							<WritingReferenceCheck content={noteJson} />
+							<WritingAnchorBar
+								{editor}
+								{readings}
+								chatId={currentChatId}
+								readonly={isReadOnly}
+								onAddToLedger={addQuoteToLedger}
+							/>
+							{#if isAssignment}
+								<DiscussionLedger
+									sessionId={writingSession.id}
+									items={discussionLedger}
+									readonly={isReadOnly}
+									onChange={(next) => (discussionLedger = next)}
+									onLocate={locateLedgerSummary}
+								/>
+							{/if}
 							{#if isAssignment}<WritingMaterials
 									imageReadingEnabled={assignment?.image_reading_enabled === true}
 									sessionId={writingSession.id}
@@ -2154,6 +2199,22 @@
 								/>
 							</div>
 							<WritingReferenceCheck content={noteJson} />
+							<WritingAnchorBar
+								{editor}
+								{readings}
+								chatId={currentChatId}
+								readonly={isReadOnly}
+								onAddToLedger={addQuoteToLedger}
+							/>
+							{#if isAssignment}
+								<DiscussionLedger
+									sessionId={writingSession.id}
+									items={discussionLedger}
+									readonly={isReadOnly}
+									onChange={(next) => (discussionLedger = next)}
+									onLocate={locateLedgerSummary}
+								/>
+							{/if}
 							{#if isAssignment}<WritingMaterials
 									imageReadingEnabled={assignment?.image_reading_enabled === true}
 									sessionId={writingSession.id}

@@ -509,6 +509,142 @@ def test_malformed_document_fields_are_validation_errors(node):
         validate_document({'type': 'doc', 'content': [node]})
 
 
+def test_math_nodes_project_as_latex_and_export_to_word():
+    document = {
+        'type': 'doc',
+        'content': [
+            {
+                'type': 'paragraph',
+                'content': [
+                    {'type': 'text', 'text': '能量关系'},
+                    {'type': 'mathInline', 'attrs': {'latex': 'E=mc^2'}},
+                ],
+            },
+            {'type': 'mathBlock', 'attrs': {'latex': '\\frac{a}{b}'}},
+        ],
+    }
+    validated = validate_document(document)
+    assert document_text(validated) == '能量关系$E=mc^2$\n$$\\frac{a}{b}$$'
+    word = Document(io.BytesIO(export_docx(validated, lambda *_: b'')))
+    texts = [paragraph.text for paragraph in word.paragraphs]
+    assert '能量关系$E=mc^2$' in texts
+    assert '$$\\frac{a}{b}$$' in texts
+
+
+@pytest.mark.parametrize(
+    'node',
+    [
+        {'type': 'mathInline', 'attrs': {'latex': ''}},
+        {'type': 'mathInline', 'attrs': {'latex': '   '}},
+        {'type': 'mathInline', 'attrs': {'latex': 12}},
+        {'type': 'mathBlock', 'attrs': {'latex': 'x' * 4097}},
+        {'type': 'mathBlock', 'attrs': {'latex': 'x', 'extra': 'y'}},
+        {'type': 'mathBlock', 'attrs': {'latex': 'x'}, 'content': [{'type': 'text', 'text': 'y'}]},
+        {'type': 'mathBlock', 'attrs': {'latex': 'x'}, 'text': 'y'},
+        {'type': 'paragraph', 'content': [{'type': 'mathBlock', 'attrs': {'latex': 'x'}}]},
+        {'type': 'mathInline', 'attrs': {'latex': 'x'}},
+    ],
+)
+def test_rejects_invalid_formula_nodes(node):
+    with pytest.raises(ValueError):
+        validate_document({'type': 'doc', 'content': [node]})
+
+
+def test_source_map_segments_after_formulas_survive_final_text():
+    """H-1 回归：终稿文本含公式时，公式之后的来源片段不能被静默丢弃。"""
+    from types import SimpleNamespace
+
+    from open_webui.services.education.analysis import (
+        NormalizedSegment,
+        build_source_map_highlights,
+        filter_segments_for_final_text,
+    )
+
+    document = {
+        'type': 'doc',
+        'content': [
+            {
+                'type': 'paragraph',
+                'content': [
+                    {'type': 'text', 'text': '能量关系'},
+                    {'type': 'mathInline', 'attrs': {'latex': 'E=mc^2'}},
+                ],
+            },
+            {'type': 'mathBlock', 'attrs': {'latex': '\\frac{a}{b}'}},
+            {'type': 'paragraph', 'content': [{'type': 'text', 'text': '结尾段落仍然要保住来源'}]},
+        ],
+    }
+    final_text = document_text(validate_document(document))
+    assert '$E=mc^2$' in final_text and '$$\\frac{a}{b}$$' in final_text
+
+    before = final_text.index('能量关系')
+    after = final_text.index('结尾段落')
+    segments = [
+        SimpleNamespace(
+            segment_id='source-map-0',
+            source_type='ai_inserted',
+            segment_text=final_text[before : before + 4],
+            start_offset=before,
+            end_offset=before + 4,
+            metadata_json={'provenance_kind': 'source_map'},
+        ),
+        SimpleNamespace(
+            segment_id='source-map-1',
+            source_type='user_typed',
+            segment_text=final_text[after:],
+            start_offset=after,
+            end_offset=len(final_text),
+            metadata_json={'provenance_kind': 'source_map'},
+        ),
+    ]
+
+    kept = filter_segments_for_final_text(final_text, [NormalizedSegment(s) for s in segments])
+    assert {segment.segment_id for segment in kept} == {'source-map-0', 'source-map-1'}
+    highlights = build_source_map_highlights(final_text, kept)
+    assert highlights is not None
+    assert any(highlight['segment_id'] == 'source-map-1' for highlight in highlights)
+
+
+def test_interleaved_vision_parts_keep_inline_and_block_formulas():
+    """M-1 回归：开启识图且含插图时，AI 投递的正文必须保留全部公式。"""
+    document = {
+        'type': 'doc',
+        'content': [
+            {
+                'type': 'paragraph',
+                'content': [
+                    {'type': 'text', 'text': '能量关系'},
+                    {'type': 'mathInline', 'attrs': {'latex': 'E=mc^2'}},
+                ],
+            },
+            {'type': 'mathBlock', 'attrs': {'latex': '\\frac{a}{b}'}},
+            {
+                'type': 'writingImage',
+                'attrs': {'materialId': 'm', 'blockId': 'b', 'width': 100},
+                'content': [{'type': 'text', 'text': '图一说明'}],
+            },
+            {'type': 'paragraph', 'content': [{'type': 'text', 'text': '结尾段落'}]},
+        ],
+    }
+    parts, mode = materials.build_multimodal_draft_parts(
+        document_text(document),
+        document,
+        [],
+        mode='interleaved_vision',
+        load_asset=lambda *_: b'\xff\xd8\xff\xe0fake-jpeg',
+    )
+    assert mode == 'interleaved_vision'
+    assert any(part.get('type') == 'image_url' for part in parts)
+    text = '\n'.join(part['text'] for part in parts if part.get('type') == 'text')
+    assert '$E=mc^2$' in text
+    assert '$$\\frac{a}{b}$$' in text
+
+
+def test_formula_only_document_still_counts_as_content():
+    document = validate_document({'type': 'doc', 'content': [{'type': 'mathBlock', 'attrs': {'latex': 'a^2+b^2=c^2'}}]})
+    assert document_text(document) == '$$a^2+b^2=c^2$$'
+
+
 def test_photo_recognition_is_bounded_parallel_and_keeps_file_order(education_client, storage, vision, monkeypatch):
     import asyncio
 

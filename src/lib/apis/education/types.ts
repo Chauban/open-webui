@@ -353,6 +353,19 @@ export type PendingWritingDraft = {
 	revision: number;
 };
 
+/** 本轮已讨论问题台账：学生自己认领的修改要点，唯一持久化在服务端 Chat.meta。 */
+export type DiscussionLedgerStatus = 'open' | 'resolved' | 'dismissed';
+
+export type DiscussionLedgerItem = {
+	id: string;
+	summary: string;
+	note: string;
+	status: DiscussionLedgerStatus;
+	source: string;
+	created_at: number | null;
+	updated_at: number | null;
+};
+
 export type ConversationSection = {
 	id: string;
 	index: number;
