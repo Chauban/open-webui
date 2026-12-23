@@ -1,6 +1,6 @@
 """Private preparations and immutable teaching execution evidence."""
 
-from typing import Literal
+from typing import Literal, Optional
 from uuid import UUID, uuid4
 
 from open_webui.internal.db import Base, JSONField
@@ -11,12 +11,32 @@ from open_webui.models.education import (
     TaskMode,
     ThinkingSetting,
 )
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_serializer, model_validator
 from sqlalchemy import BigInteger, CheckConstraint, Column, Integer, Text, UniqueConstraint
 
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra='forbid')
+
+
+# 按任务分层路由的可选键：追问对话可以换一个更快的模型与思考档位，初读 / 复看始终用主模型。
+# 未配置时序列化直接省略这些键，历史配置指纹、冻结证据与既有测试保持逐字节一致。
+FOLLOW_UP_KEYS = ('follow_up_model_id', 'follow_up_thinking_level')
+
+
+class FollowUpCandidate(StrictModel):
+    """Optional per-step routing on top of the main teaching candidate."""
+
+    follow_up_model_id: Optional[str] = Field(default=None, min_length=1, max_length=256)
+    follow_up_thinking_level: Optional[ThinkingSetting] = None
+
+    @model_serializer(mode='wrap')
+    def _drop_absent_follow_up(self, handler):
+        data = handler(self)
+        for key in FOLLOW_UP_KEYS:
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
 
 
 class TeachingTextFeedback(StrictModel):
@@ -34,7 +54,7 @@ class TeachingTextFeedback(StrictModel):
         return self
 
 
-class AiCandidate(StrictModel):
+class AiCandidate(FollowUpCandidate):
     prompt: str = Field(min_length=1, max_length=65000)
     model_id: str = Field(min_length=1, max_length=256)
     thinking: ThinkingSetting = 'model_default'
@@ -48,7 +68,7 @@ class AiCandidate(StrictModel):
         return self
 
 
-class DraftAiCandidate(StrictModel):
+class DraftAiCandidate(FollowUpCandidate):
     prompt: str = Field(max_length=65000)
     model_id: str = Field(max_length=256)
     thinking: ThinkingSetting = 'model_default'

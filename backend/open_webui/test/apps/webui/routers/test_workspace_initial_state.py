@@ -1,5 +1,6 @@
 """Workspace aggregation uses real migration-built isolated databases, never a model."""
 
+import json
 import pytest
 import sys
 from pathlib import Path
@@ -14,8 +15,51 @@ from open_webui.test.apps.webui.routers.test_education_smoke import (
     UserContext,
 )
 from open_webui.test.apps.webui.routers.test_revision_coaching import setup, DRAFT, model_stub
+from open_webui.test.apps.webui.routers.test_teaching_trials import (
+    env as trial_env,
+    payload as trial_payload,
+    prepare as trial_prepare,
+    publish as trial_publish,
+    student_session as trial_student_session,
+)
 
 education_client = base_education_client
+
+# 学生可见的辅导摘要字段白名单：防止提示词、采样参数或评分配置泄露给学生。
+TEACHING_SUMMARY_FIELDS = {
+    'id',
+    'name',
+    'owned_by',
+    'revision',
+    'change_summary',
+    'thinking',
+    'follow_up',
+    'info',
+}
+# 摘要的任何层级都不允许出现的内部实现字段。
+FORBIDDEN_SUMMARY_KEYS = {
+    'prompt',
+    'system_prompt',
+    'params',
+    'api_key',
+    'base_url',
+    'temperature',
+    'top_p',
+    'provider',
+    'connection',
+    'rubric_schema',
+    'score_max',
+}
+
+
+def _summary_keys(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from _summary_keys(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _summary_keys(item)
 
 
 @pytest.mark.parametrize('mode', ['from_scratch', 'revise_argument'])
@@ -41,15 +85,28 @@ def test_workspace_state_matches_independent_reads_and_session_route(education_c
     with sessions() as db:
         assert db.query(RevisionReading).count() == 0  # GET never starts first reading.
     if mode == 'revise_argument':
-        assert set(state['teaching_summary']) == {
-            'id',
-            'name',
-            'owned_by',
-            'revision',
-            'change_summary',
-            'thinking',
-            'info',
-        }
+        assert set(state['teaching_summary']) == TEACHING_SUMMARY_FIELDS
+        # 没有配置追问对话模型时，学生端看不到任何追问信息。
+        assert state['teaching_summary']['follow_up'] is None
+        assert not FORBIDDEN_SUMMARY_KEYS & set(_summary_keys(state['teaching_summary']))
+
+
+def test_teaching_summary_exposes_only_student_visible_follow_up_model(trial_env):
+    data = trial_payload(trial_env)
+    data['ai']['follow_up_model_id'] = 'model-B'
+    data['ai']['follow_up_thinking_level'] = 'off'
+    published = trial_publish(trial_env, trial_prepare(trial_env, data))
+    assert published.status_code == 200, published.text
+    assignment = published.json()[0]
+    sid = trial_student_session(trial_env, assignment)
+    summary = trial_env.client.get(f'/api/v1/writing-sessions/{sid}/teaching-summary').json()
+    workspace = trial_env.client.get(f'/api/v1/assignments/{assignment["id"]}/workspace').json()
+    assert workspace['initial_state']['teaching_summary'] == summary
+    assert set(summary) == TEACHING_SUMMARY_FIELDS
+    # 追问对话模型只暴露与主模型同类的学生可见展示字段。
+    assert summary['follow_up'] == {'id': 'model-B', 'name': 'model-B'}
+    assert not FORBIDDEN_SUMMARY_KEYS & set(_summary_keys(summary))
+    assert data['ai']['prompt'] not in json.dumps(summary, ensure_ascii=False)
 
 
 def test_pending_structure_revision_and_permission_boundaries(education_client):

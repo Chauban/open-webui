@@ -139,6 +139,10 @@
 	$: modelName = (id: string) => models.find((m) => m.id === id)?.name ?? (id || t('未选择'));
 	$: modelById = (id: string) => models.find((m) => m.id === id);
 	$: thinkingOptions = allowedThinkingLevels(selected);
+	// 追问对话默认沿用主模型与主档位；选了别的模型才按那个模型的能力给档位。
+	$: followUpSelected = models.find((m) => m.id === ai.follow_up_model_id);
+	$: followUpThinkingModel = followUpSelected ?? selected;
+	$: followUpThinkingOptions = allowedThinkingLevels(followUpThinkingModel);
 	$: promptChars = nonWhitespaceChars(ai.prompt || '');
 
 	$: fingerprintInput = JSON.stringify([draft, [...selectedClassroomIds], ai]);
@@ -619,6 +623,61 @@
 							{/if}
 						</p>
 					</div>
+
+					<div class="space-y-1">
+						<label for="preparation-follow-up-model" class={RW_LABEL}>
+							{$i18n.t('追问对话模型')}
+						</label>
+						<select
+							id="preparation-follow-up-model"
+							class="w-full {RW_FIELD}"
+							value={ai.follow_up_model_id ?? ''}
+							disabled={unavailable}
+							on:change={(event) => {
+								const value = event.currentTarget.value;
+								ai.follow_up_model_id = value || null;
+								if (!value) ai.follow_up_thinking_level = null;
+							}}
+						>
+							<option value="">{$i18n.t('同辅导模型（默认）')}</option>
+							{#each models as model}
+								<option value={model.id}>{model.name}</option>
+							{/each}
+						</select>
+						<p class="text-[11px] text-[#647084] dark:text-gray-400">
+							{$i18n.t('仅用于学生的日常追问对话；初次阅读与复看始终用上面的辅导模型。')}
+						</p>
+					</div>
+
+					<div class="space-y-1">
+						<label for="preparation-follow-up-thinking" class={RW_LABEL}>
+							{$i18n.t('追问对话思考档位')}
+						</label>
+						<select
+							id="preparation-follow-up-thinking"
+							class="w-full {RW_FIELD}"
+							value={ai.follow_up_thinking_level ?? ''}
+							disabled={unavailable || !followUpThinkingModel?.capabilities?.reasoning}
+							on:change={(event) => {
+								const value = event.currentTarget.value;
+								ai.follow_up_thinking_level = value ? (value as AiCandidate['thinking']) : null;
+							}}
+						>
+							<option value="">{$i18n.t('同辅导模型档位（默认）')}</option>
+							{#each followUpThinkingOptions as level}
+								<option value={level}>
+									{thinkingLabel(level, followUpThinkingModel, t)}
+								</option>
+							{/each}
+						</select>
+						<p class="text-[11px] text-[#647084] dark:text-gray-400">
+							{#if followUpThinkingModel && !followUpThinkingModel.capabilities?.reasoning}
+								{$i18n.t('当前所选模型未开启思考档位控制，将按模型默认运行。')}
+							{:else}
+								{$i18n.t('追问对话可以选更快的档位，响应更及时。')}
+							{/if}
+						</p>
+					</div>
 				</div>
 
 				{#if !models.length}
@@ -827,6 +886,22 @@
 								<EduBadge tone="gray" soft>
 									{$i18n.t('深度思考')}：{thinkingLabel(ai.thinking, selected, t)}
 								</EduBadge>
+								{#if ai.follow_up_model_id || ai.follow_up_thinking_level}
+									<EduBadge tone="gray" soft>
+										{$i18n.t('追问对话模型')}：{ai.follow_up_model_id
+											? modelName(ai.follow_up_model_id)
+											: $i18n.t('同辅导模型')}
+									</EduBadge>
+									{#if ai.follow_up_thinking_level}
+										<EduBadge tone="gray" soft>
+											{$i18n.t('追问对话思考档位')}：{thinkingLabel(
+												ai.follow_up_thinking_level,
+												followUpThinkingModel,
+												t
+											)}
+										</EduBadge>
+									{/if}
+								{/if}
 							{/if}
 						</div>
 						<div class="text-[11px] text-[#647084] dark:text-gray-400">

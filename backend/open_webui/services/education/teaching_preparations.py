@@ -33,6 +33,7 @@ from open_webui.services.education.teaching_runtime import (
     execution_version,
     fingerprint,
     resolve_binding,
+    resolve_follow_up_binding,
 )
 
 
@@ -152,6 +153,9 @@ async def resolve_preparation(request, user, row, db):
         await ensure_available()
     assignment = authorize_preparation(user, row.assignment_id, db)
     binding = await resolve_binding(request, user, ai)
+    if ai.follow_up_model_id:
+        # A follow-up model must be an authorized teaching model before anything is published.
+        await resolve_follow_up_binding(request, user, ai.follow_up_model_id)
     validation_environment = fingerprint(binding)
     # Adoption copies the tested non-secret parameters, not the later defaults.
     if row.adopted_binding:

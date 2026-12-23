@@ -134,6 +134,15 @@ afterEach(() => {
 	sessionStorage.clear();
 });
 
+test('配置了追问对话模型时，工作区展示当前对话模型名称', async () => {
+	const data = workspace(true);
+	const summary = { revision: 1, follow_up: { id: 'model-B', name: '更快的追问模型' } };
+	data.initial_state.teaching_summary = summary;
+	render(WritingWorkspaceShell, { props: { loadWorkspace: async () => data }, context });
+	await screen.findByRole('button', { name: 'Withdraw first draft' });
+	expect(screen.getByText(/更快的追问模型/)).toBeTruthy();
+});
+
 test('学生打开已更新辅导配置的作业时不展示更新提醒或修改说明', async () => {
 	const data = workspace(true);
 	const summary = { revision: 2, change_summary: '辅导线路切换说明' };

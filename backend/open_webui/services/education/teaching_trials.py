@@ -36,6 +36,7 @@ from open_webui.services.education.teaching_runtime import (
     fingerprint,
     first_read_messages,
     validate_binding,
+    validate_step_binding,
 )
 from open_webui.services.education.writing_context import normalize_draft_paragraphs
 from open_webui.services.education.writing_document import (
@@ -296,7 +297,7 @@ async def trial_action(request, user, trial_id, form, db):  # noqa: C901 -- expl
     context = None
     bundle_paths: dict[str, str] = {}
     if stage:
-        await validate_binding(request, user, trial.config)
+        await validate_step_binding(request, user, trial.config, stage)
         state['running_event_id'] = event_id
         image_enabled = bool(state.get('image_reading_enabled', True))
         source_text = state['baseline'] if stage == 'first_read' else state['draft']

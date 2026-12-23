@@ -386,7 +386,12 @@
 							</td>
 							<td class="px-4 py-3">
 								<EduRiskBadges summary={item.risk_summary} />
-								{#if !(item.risk_summary?.suspected_unmarked_import_count || item.risk_summary?.burst_count || item.risk_summary?.ai_pasted_chars)}
+								{#if item.first_read_bypass}
+									<EduBadge soft tone="amber" class="ml-1">
+										{$i18n.t('平台故障无初读提交（非学生责任）')}
+									</EduBadge>
+								{/if}
+								{#if !(item.risk_summary?.suspected_unmarked_import_count || item.risk_summary?.burst_count || item.risk_summary?.ai_pasted_chars || item.first_read_bypass)}
 									<span class="text-gray-300 dark:text-gray-600">—</span>
 								{/if}
 							</td>

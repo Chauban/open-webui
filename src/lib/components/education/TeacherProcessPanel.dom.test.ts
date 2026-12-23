@@ -57,6 +57,7 @@ test('交流定位实际稿件，版本对照和按期间看交流共享选择',
 					thinking_level: null,
 					model_id: 'frozen-chat-model',
 					ai_step: 'coaching_chat',
+					section_index: null,
 					inserted_length: null,
 					source: null
 				},
@@ -70,6 +71,7 @@ test('交流定位实际稿件，版本对照和按期间看交流共享选择',
 					thinking_level: null,
 					model_id: null,
 					ai_step: null,
+					section_index: null,
 					inserted_length: null,
 					source: null
 				}
@@ -107,6 +109,55 @@ test('交流定位实际稿件，版本对照和按期间看交流共享选择',
 		'v1'
 	);
 	expect(getProcess).toHaveBeenCalledTimes(1);
+});
+test('分节界标在过程回放里画分隔线，界标之前的历史消息一条不少', async () => {
+	getProcess.mockResolvedValue(catalog);
+	render(TeacherProcessPanel, {
+		props: {
+			submissionId: 's',
+			finalVersionId: 'final-v',
+			onInspect: vi.fn(),
+			state: initialProcessState(),
+			events: [
+				{
+					key: 'prompt:a',
+					kind: 'prompt',
+					role: 'user',
+					meta: '学生',
+					label: '第一段里的提问',
+					created_at: 1,
+					thinking_level: null,
+					model_id: null,
+					ai_step: null,
+					section_index: null,
+					inserted_length: null,
+					source: null
+				},
+				{
+					key: 'prompt:b',
+					kind: 'prompt',
+					role: 'assistant',
+					meta: 'AI 回复',
+					label: '新段落里的回复',
+					created_at: 2,
+					thinking_level: null,
+					model_id: 'frozen-chat-model',
+					ai_step: 'coaching_chat',
+					section_index: 1,
+					inserted_length: null,
+					source: null
+				}
+			]
+		},
+		context
+	});
+	await screen.findByTestId('process-snapshot-v1');
+	expect(
+		screen.getByText('学生在此开启了第 1 段新对话；之前的对话对 AI 不再可见，但完整保留。')
+	).toBeTruthy();
+	// 界标之前的消息仍然完整留在时间线上。
+	expect(screen.getByText('第一段里的提问')).toBeTruthy();
+	expect(screen.getByText('新段落里的回复')).toBeTruthy();
 });
 test('读取失败有重试入口，不显示另一份提交的目录', async () => {
 	getProcess.mockRejectedValue({

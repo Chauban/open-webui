@@ -11,6 +11,9 @@ export type AiCandidate = {
 	thinking: ThinkingSetting;
 	template_version: number;
 	web_search?: boolean;
+	// 追问对话可选的更快模型与思考档位；缺省时沿用主模型与主档位。
+	follow_up_model_id?: string | null;
+	follow_up_thinking_level?: ThinkingSetting | null;
 };
 export type Preparation = {
 	id: string;
@@ -54,7 +57,12 @@ export type Trial = {
 export type TrialModelOption = {
 	id: string;
 	name: string;
-	capabilities: { reasoning?: boolean; vision?: boolean; pdf_input?: boolean; [key: string]: unknown };
+	capabilities: {
+		reasoning?: boolean;
+		vision?: boolean;
+		pdf_input?: boolean;
+		[key: string]: unknown;
+	};
 	thinking_support: { can_turn_off?: boolean; graded?: boolean; [key: string]: unknown };
 };
 

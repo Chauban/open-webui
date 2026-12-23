@@ -137,6 +137,44 @@ def published_return_feedback(session, db):
     }
 
 
+# 学生自己造成的失败不算平台故障：取消等待会留下 CancelledError，显式「重新读取」接管旧记录会留下
+# superseded_by_force_reread。除此之外的 failed 记录才是可证的平台侧初读失败。
+STUDENT_INITIATED_FAILURES = frozenset({'CancelledError', 'superseded_by_force_reread'})
+
+
+def first_read_platform_failure(session_id, db, *, now=None):
+    """Provable platform-side first-read failure for this session, or None.
+
+    A student who never started a reading, or whose reading is still legitimately
+    running, keeps the normal rule. Only a recorded platform failure, or a reading
+    stalled past the watchdog threshold, may be submitted without a first read.
+    """
+    rows = (
+        db.query(RevisionReading)
+        .filter_by(writing_session_id=session_id, purpose='first_read')
+        .order_by(RevisionReading.sequence_no)
+        .all()
+    )
+    if not rows or any(row.status == 'ready' for row in rows):
+        return None
+    now = int(time.time()) if now is None else now
+    # 一条仍在正常进行中的初读优先于更早的失败记录：平台可能已经恢复，学生必须等这次重试，
+    # 不能拿旧失败记录绕过正在进行中的健康初读。
+    if any(row.status == 'running' and now - row.created_at < FORCE_RECLAIM_MIN_AGE for row in rows):
+        return None
+    for row in rows:
+        if row.status != 'failed':
+            continue
+        context = row.context or {}
+        if (context.get('error_type') or context.get('error_code')) in STUDENT_INITIATED_FAILURES:
+            continue
+        return {'reason': 'platform_first_read_failed', 'reading_id': row.id}
+    for row in rows:
+        if row.status == 'running' and now - row.created_at >= FORCE_RECLAIM_MIN_AGE:
+            return {'reason': 'platform_first_read_stalled', 'reading_id': row.id}
+    return None
+
+
 def serialize_reading(row):
     return {
         key: getattr(row, key)

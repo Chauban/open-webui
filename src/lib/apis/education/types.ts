@@ -353,6 +353,19 @@ export type PendingWritingDraft = {
 	revision: number;
 };
 
+export type ConversationSection = {
+	id: string;
+	index: number;
+	after_message_id: string | null;
+	created_at: number;
+};
+
+export type FirstReadBypass = {
+	reason: 'platform_first_read_failed' | 'platform_first_read_stalled';
+	not_student_fault: true;
+	reading_id: string;
+};
+
 export type WorkspaceInitialState = {
 	teaching_summary: any | null;
 	pending_draft: PendingWritingDraft | null;

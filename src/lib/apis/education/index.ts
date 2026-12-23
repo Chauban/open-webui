@@ -807,6 +807,8 @@ export const submitAssignment = async (
 		final_content_html?: string;
 		final_content_text: string;
 		ai_used: boolean;
+		// 仅当存在可证的平台侧初读失败时才被服务端接受；单方面为真不会放行。
+		allow_without_first_read?: boolean;
 		reflection_answers: ReflectionAnswer[];
 		data_completeness: {
 			version_data_complete: boolean;
@@ -819,6 +821,23 @@ export const submitAssignment = async (
 		method: 'POST',
 		headers: withAuth(token),
 		body: JSON.stringify(payload)
+	}).then(handleJson);
+};
+
+export type ConversationSection = {
+	id: string;
+	index: number;
+	after_message_id: string | null;
+	created_at: number;
+};
+
+export const createConversationSection = async (
+	token: string,
+	sessionId: string
+): Promise<{ section: ConversationSection; sections: ConversationSection[] }> => {
+	return fetch(`${WEBUI_API_BASE_URL}/writing-sessions/${sessionId}/conversation-sections`, {
+		method: 'POST',
+		headers: withAuth(token)
 	}).then(handleJson);
 };
 

@@ -42,7 +42,14 @@ def settings_snapshot(db):
         .all()
     )
     assignments = [
-        dict(id=aid, title=title, classroom=name, model_id=revision.config['ai']['model_id'], revision_id=revision.id)
+        dict(
+            id=aid,
+            title=title,
+            classroom=name,
+            model_id=revision.config['ai']['model_id'],
+            follow_up_model_id=revision.config['ai'].get('follow_up_model_id'),
+            revision_id=revision.id,
+        )
         for aid, title, name, revision in published
     ]
     return dict(policy=policy, assignments=assignments, snapshot=fingerprint([policy, assignments]))
@@ -69,8 +76,15 @@ def _apply(admin_id, expected, policy, replacements, bindings, db):
     if snapshot['snapshot'] != expected:
         raise HTTPException(409, 'Teaching settings changed. Reload and review the affected assignments.')
     in_use = {item['model_id'] for item in snapshot['assignments']}
+    follow_up_in_use = {
+        item['follow_up_model_id'] for item in snapshot['assignments'] if item.get('follow_up_model_id')
+    }
     if in_use - set(policy.model_ids) - replacements.keys() or replacements.keys() - in_use:
         raise HTTPException(400, 'Choose an authorized replacement model for each affected assignment.')
+    if follow_up_in_use - set(policy.model_ids):
+        raise HTTPException(
+            400, 'Some assignments still use a withdrawn model for follow-up chat; republish them first.'
+        )
     now = int(time.time())
     for item in snapshot['assignments']:
         source = item['model_id']

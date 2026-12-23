@@ -92,7 +92,11 @@ export function normalizeCandidate(candidate: AiCandidate): AiCandidate {
 		model_id: candidate.model_id,
 		thinking: candidate.thinking,
 		template_version: candidate.template_version,
-		web_search: candidate.web_search === true
+		web_search: candidate.web_search === true,
+		...(candidate.follow_up_model_id ? { follow_up_model_id: candidate.follow_up_model_id } : {}),
+		...(candidate.follow_up_thinking_level
+			? { follow_up_thinking_level: candidate.follow_up_thinking_level }
+			: {})
 	};
 }
 
@@ -224,6 +228,34 @@ export function buildAdoptDiff(
 			label: t('深度思考'),
 			before: thinkingLabel(currentAi.thinking, findModel(currentAi.model_id), t),
 			after: thinkingLabel(targetAi.thinking, findModel(targetAi.model_id), t)
+		});
+	}
+	if ((currentAi.follow_up_model_id ?? '') !== (targetAi.follow_up_model_id ?? '')) {
+		items.push({
+			label: t('追问对话模型'),
+			before: currentAi.follow_up_model_id
+				? modelName(currentAi.follow_up_model_id)
+				: t('同辅导模型'),
+			after: targetAi.follow_up_model_id ? modelName(targetAi.follow_up_model_id) : t('同辅导模型')
+		});
+	}
+	if ((currentAi.follow_up_thinking_level ?? '') !== (targetAi.follow_up_thinking_level ?? '')) {
+		items.push({
+			label: t('追问对话思考档位'),
+			before: currentAi.follow_up_thinking_level
+				? thinkingLabel(
+						currentAi.follow_up_thinking_level,
+						findModel(currentAi.follow_up_model_id || currentAi.model_id),
+						t
+					)
+				: t('同辅导模型档位'),
+			after: targetAi.follow_up_thinking_level
+				? thinkingLabel(
+						targetAi.follow_up_thinking_level,
+						findModel(targetAi.follow_up_model_id || targetAi.model_id),
+						t
+					)
+				: t('同辅导模型档位')
 		});
 	}
 	if ((currentAi.web_search === true) !== (targetAi.web_search === true)) {

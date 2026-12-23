@@ -1152,6 +1152,31 @@ def is_student_prompt(message: dict) -> bool:
     return message.get("role") == "user" and not message.get("auto_started")
 
 
+def _annotate_sections(chat_id: str, messages: list[dict], db: Session) -> list[dict]:
+    """Mark the first message of each conversation section so replay can draw a divider.
+
+    Every message stays in the timeline; the marker only says where a new model-facing
+    section started.
+    """
+    from open_webui.models.chats import Chat
+    from open_webui.services.education.conversation_sections import bare_message_id, normalized_sections
+
+    chat = db.get(Chat, chat_id)
+    sections = normalized_sections(chat)
+    if not sections:
+        return messages
+    by_parent: dict[str, list[dict]] = {}
+    for message in messages:
+        parent = message.get("parent_id")
+        if parent:
+            by_parent.setdefault(bare_message_id(chat_id, parent), []).append(message)
+    for section in sections:
+        children = by_parent.get(section.get("after_message_id") or "", [])
+        if children:
+            min(children, key=lambda item: item.get("created_at") or 0)["section_index"] = section.get("index")
+    return messages
+
+
 def _order_chat_messages(messages: list[dict], chat_id: str) -> list[dict]:
     """时间戳只精确到秒，提问和 AI 回复常落在同一秒；同秒内按对话树深度排，回复必在其提问之后。"""
     prefix = f"{chat_id}-"
@@ -1192,7 +1217,9 @@ async def get_prompt_timeline(session, db: Session) -> list[dict]:
         if chat_messages:
             prompt_timeline.extend(
                 _order_chat_messages(
-                    [
+                    _annotate_sections(
+                        chat_id,
+                        [
                         {
                             'id': message.id,
                             'chat_id': chat_id,
@@ -1209,7 +1236,9 @@ async def get_prompt_timeline(session, db: Session) -> list[dict]:
                             'education_context': (message.meta or {}).get('education_context'),
                         }
                         for message in chat_messages
-                    ],
+                        ],
+                        db,
+                    ),
                     chat_id,
                 )
             )
@@ -1218,7 +1247,9 @@ async def get_prompt_timeline(session, db: Session) -> list[dict]:
         chat = await Chats.get_chat_by_id(chat_id, db=db)
         prompt_timeline.extend(
             _order_chat_messages(
-                [
+                _annotate_sections(
+                    chat_id,
+                    [
                     {
                         'id': message.get('id'),
                         'chat_id': chat_id,
@@ -1236,7 +1267,9 @@ async def get_prompt_timeline(session, db: Session) -> list[dict]:
                         'education_context': (message.get('meta') or {}).get('education_context'),
                     }
                     for message in _get_chat_history_messages(chat)
-                ],
+                    ],
+                    db,
+                ),
                 chat_id,
             )
         )

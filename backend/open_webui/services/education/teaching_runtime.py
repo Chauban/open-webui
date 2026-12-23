@@ -23,7 +23,12 @@ from open_webui.models.config import Config
 from open_webui.models.education import Education, get_db_context
 from open_webui.models.models import Models
 from open_webui.models.notes import Note
-from open_webui.models.teaching_trials import AssignmentAiRevision, TeachingCall, TeachingModelPolicy
+from open_webui.models.teaching_trials import (
+    FOLLOW_UP_KEYS,
+    AssignmentAiRevision,
+    TeachingCall,
+    TeachingModelPolicy,
+)
 from open_webui.services.education.ai_steps import available_models
 from open_webui.utils.model_identity import default_model_names, original_model_name, staff_model_name
 from open_webui.services.education.teaching_config import lock_assignment
@@ -92,6 +97,11 @@ async def model_policy():
 
 async def resolve_binding(request, user, candidate):
     return await resolve_model_binding(request, user, candidate.model_id, await model_policy())
+
+
+async def resolve_follow_up_binding(request, user, model_id):
+    """A follow-up model is authorized exactly like the main teaching model."""
+    return await resolve_model_binding(request, user, model_id, await model_policy())
 
 
 def is_public_teaching_model(model, settings):
@@ -191,11 +201,48 @@ async def validate_binding(request, user, config, *, check_execution=True):
     return current
 
 
+async def validate_step_binding(request, user, config, purpose, *, check_execution=True):
+    """Validate the published configuration, then resolve the binding that serves this step.
+
+    The main binding stays authoritative: a revoked or changed main model still blocks the
+    call. A follow-up model is resolved against the same teaching whitelist, so an
+    unauthorized or withdrawn follow-up model is rejected instead of silently ignored.
+    """
+    current = await validate_binding(request, user, config, check_execution=check_execution)
+    if not is_follow_up_step(config, purpose):
+        return current
+    return await resolve_follow_up_binding(request, user, config['ai']['follow_up_model_id'])
+
+
 def config_fingerprint(config):
+    # Optional follow-up routing only joins the fingerprint once a teacher sets it, so
+    # historical configurations keep byte-identical fingerprints and trial coverage.
+    ai = {key: value for key, value in config['ai'].items() if key not in FOLLOW_UP_KEYS or value is not None}
     return fingerprint(
-        {k: config[k] for k in ('ai', 'binding', 'title', 'description', 'description_version', 'execution_version')}
+        {'ai': ai}
+        | {k: config[k] for k in ('binding', 'title', 'description', 'description_version', 'execution_version')}
         | {'validation_environment': config.get('validation_environment')}
     )
+
+
+# 追问对话是唯一可以换模型的一步；初读 / 改稿复看 / 整段复看始终用主模型与主思考档位。
+FOLLOW_UP_STEP = 'coaching_chat'
+
+
+def is_follow_up_step(config, purpose) -> bool:
+    return purpose == FOLLOW_UP_STEP and bool((config.get('ai') or {}).get('follow_up_model_id'))
+
+
+def step_ai(config, purpose):
+    """The AI settings that actually serve this step, main settings unchanged otherwise."""
+    ai = copy.deepcopy(config['ai'])
+    if purpose != FOLLOW_UP_STEP:
+        return ai
+    if ai.get('follow_up_model_id'):
+        ai['model_id'] = ai['follow_up_model_id']
+    if ai.get('follow_up_thinking_level'):
+        ai['thinking'] = ai['follow_up_thinking_level']
+    return ai
 
 
 def actual_thinking(config):
@@ -323,14 +370,32 @@ def install_binding(request, config, evidence, current_binding):
     if getattr(request.state, 'teaching_evidence', None) is evidence:
         return request.state.teaching_binding
     effective = copy.deepcopy(config)
+    purpose = evidence.get('purpose')
+    follow_up = is_follow_up_step(config, purpose)
+    # 只设追问思考档位、没设追问模型时，这一步同样被分层路由过；证据里必须如实记为 True，
+    # 否则审计者会误判「没有做任何分层路由」。生成参数仍只在换模型时改用追问模型自己的参数。
+    follow_up_routed = follow_up or (
+        purpose == FOLLOW_UP_STEP and bool((config.get('ai') or {}).get('follow_up_thinking_level'))
+    )
+    effective['ai'] = step_ai(config, purpose)
     effective['binding'] = copy.deepcopy(current_binding)
-    effective['binding']['params'] = copy.deepcopy(config['binding']['params'])
+    # A rerouted follow-up step has no published generation parameters of its own;
+    # the follow-up model's own captured parameters are the only ones that apply.
+    if not follow_up:
+        effective['binding']['params'] = copy.deepcopy(config['binding']['params'])
     request.state.teaching_binding = effective
     request.state.teaching_evidence = evidence
     request.state.education_revision_context = True
     evidence['config'] = copy.deepcopy(effective)
     evidence['fingerprint'] = config_fingerprint(effective)
+    evidence['requested_thinking'] = effective['ai']['thinking']
     evidence['actual_thinking'] = actual_thinking(effective)
+    evidence['routing'] = {
+        'purpose': purpose,
+        'model_id': effective['ai']['model_id'],
+        'thinking': effective['ai']['thinking'],
+        'follow_up': follow_up_routed,
+    }
     return effective
 
 
@@ -372,27 +437,54 @@ def record_provider_request(request, payload):
         return attempt
 
 
-def saved_dialogue(session, db):
-    """Capture the real conversation chain, never client-supplied assistant history."""
-    from open_webui.models.chat_messages import ChatMessage
+def _session_chat(session, db):
     from open_webui.models.chats import Chat
 
-    chat = db.query(Chat).filter_by(folder_id=session.folder_id, user_id=session.owner_user_id).one_or_none()
+    return db.query(Chat).filter_by(folder_id=session.folder_id, user_id=session.owner_user_id).one_or_none()
+
+
+def active_conversation_section(session, db):
+    """The section whose messages currently reach the model, or None."""
+    from open_webui.services.education.conversation_sections import normalized_sections
+
+    chat = _session_chat(session, db)
+    sections = normalized_sections(chat)
+    return sections[-1] if sections else None
+
+
+def saved_dialogue(session, db):
+    """Capture the real conversation chain, never client-supplied assistant history.
+
+    Only messages created after the latest section marker reach the model. The whole
+    chain stays in the database for the student and for the teacher's process replay.
+    """
+    from open_webui.models.chat_messages import ChatMessage
+    from open_webui.services.education.conversation_sections import latest_boundary
+
+    chat = _session_chat(session, db)
     if chat is None or not chat.current_message_id:
         return []
     prefix = f'{chat.id}-'
     messages = {row.id.removeprefix(prefix): row for row in db.query(ChatMessage).filter_by(chat_id=chat.id).all()}
     current = chat.current_message_id.removeprefix(prefix)
-    seen, result = set(), []
+    boundary = latest_boundary(chat)
+    seen, chain = set(), []
     while current:
         if current in seen or current not in messages:
             raise HTTPException(409, 'The saved conversation chain is incomplete')
         seen.add(current)
         row = messages[current]
         if row.role == 'user' or row.role == 'assistant' and row.done and not row.error:
-            result.append({'role': row.role, 'content': row.content or ''})
+            chain.append({'id': current, 'role': row.role, 'content': row.content or ''})
         current = row.parent_id.removeprefix(prefix) if row.parent_id else None
-    return list(reversed(result))
+    chain.reverse()
+    if boundary:
+        # A marker that is no longer on the chain keeps the full history rather than
+        # silently sending an empty conversation.
+        index = next((position for position, item in enumerate(chain) if item['id'] == boundary), None)
+        if index is not None:
+            chain = chain[index + 1 :]
+    return [{'role': item['role'], 'content': item['content']} for item in chain]
 
 
 def capture_formal(session, request_key, stage, db, *, user, user_text=None):
@@ -450,6 +542,7 @@ def capture_formal(session, request_key, stage, db, *, user, user_text=None):
     }
     context.update(requested_thinking=config['ai']['thinking'], actual_thinking=actual_thinking(config))
     context['dialogue'] = [] if stage == 'first_read' else saved_dialogue(session, db)
+    context['conversation_section'] = active_conversation_section(session, db)
     if user_text is not None:
         context['dialogue'].append({'role': 'user', 'content': user_text})
     context['dialogue'] = apply_image_reading_policy(context['dialogue'], assignment.image_reading_enabled)
@@ -573,7 +666,9 @@ def frozen_evidence(session_id, db):
 async def execute(request, user, config, context, messages, stream=False):
     # Configuration was captured by an authorized adapter. An internal retry
     # keeps that snapshot; safety revocation and routing validity still apply.
-    current_binding = await validate_binding(request, user, config, check_execution=False)
+    current_binding = await validate_step_binding(
+        request, user, config, context.get('purpose'), check_execution=False
+    )
     config = install_binding(request, config, context, current_binding)
     from open_webui.services.education.ai_steps import call_captured_model
 

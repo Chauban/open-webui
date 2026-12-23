@@ -1091,7 +1091,11 @@ async def chat_completion(
         if writing_assignment and writing_assignment.task_mode == 'revise_argument':
             if not writing_chat_id and 'parent_id' not in form_data:
                 raise HTTPException(400, 'Start or continue the saved assignment conversation')
-            from open_webui.services.education.teaching_runtime import capture_formal, validate_binding, install_binding
+            from open_webui.services.education.teaching_runtime import (
+                capture_formal,
+                install_binding,
+                validate_step_binding,
+            )
             from open_webui.models.education import get_db_context
             last_text = next((m.get('content', '') for m in reversed(form_data.get('messages', [])) if m.get('role') == 'user'), '')
             last_text = (form_data.get('user_message') or form_data.get('parent_message') or {}).get('content', last_text)
@@ -1105,7 +1109,7 @@ async def chat_completion(
             from starlette.concurrency import run_in_threadpool
             teaching_config, teaching_context = await run_in_threadpool(capture_teaching_request)
             try:
-                current_binding = await validate_binding(request, user, teaching_config)
+                current_binding = await validate_step_binding(request, user, teaching_config, 'coaching_chat')
             except BaseException:
                 from open_webui.services.education.teaching_runtime import finish_formal
                 await run_in_threadpool(finish_formal, teaching_context, 'failed')

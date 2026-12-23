@@ -21,11 +21,14 @@
 	} from '$lib/utils/reflection-questions';
 	import { isRevision } from '$lib/utils/task-types';
 	import {
+		createConversationSection,
 		getRevisionReadings,
 		requestRevisionReading,
+		type ConversationSection,
 		type RevisionReading,
 		type ReadingPurpose
 	} from '$lib/apis/education';
+	import ConversationSections from '$lib/components/education/ConversationSections.svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 	import type { WritingVersionTrigger } from '$lib/apis/education/types';
@@ -144,6 +147,18 @@
 	let canSubmitAssignment = false;
 	let isSubmitting = false;
 	let showSubmissionHistory = false;
+	// 单对话内分节：历史消息全部保留为只读留痕，服务端按最新界标裁剪发给模型的历史。
+	let conversationSections: ConversationSection[] = [];
+	let openingSection = false;
+	// 追问对话由后端强制路由到追问模型：输入框的固定模型标签必须显示实际生效的那个模型。
+	$: fixedTeachingModel = teachingSummary?.follow_up
+		? { ...teachingSummary, id: teachingSummary.follow_up.id, name: teachingSummary.follow_up.name }
+		: teachingSummary;
+	// 平台故障时允许无初读提交；只有服务端确认存在可证的平台侧初读失败才为真。
+	let canSubmitWithoutFirstRead = false;
+	let firstReadBypassReason: string | null = null;
+	let bypassConfirmOpen = false;
+	let bypassFirstRead = false;
 
 	let nowTick = Date.now();
 	let countdownIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -380,7 +395,8 @@
 	// 工作区已收到确认稿，但辅导配置、阅读记录或模型选择可能仍在加载。
 	let preparingReading = false;
 	$: readingPending = (preparingReading && !isReadOnly) || readingBusy;
-	$: needsFirstRead = isRevision(assignment?.task_mode) &&
+	$: needsFirstRead =
+		isRevision(assignment?.task_mode) &&
 		!readings.some((record) => record.purpose === 'first_read' && record.status === 'ready');
 	$: readingProgressInChat =
 		readings.some((record) => record.status === 'running') ||
@@ -484,7 +500,11 @@
 	const runReading = async (purpose: ReadingPurpose, options: { force?: boolean } = {}) => {
 		const force = options?.force === true;
 		if (disposed || (!force && readingBusy) || !writingSession?.id || isReadOnly) return;
-		if (purpose !== 'first_read' && assignment?.task_mode !== 'revise_argument' && !selectedModelId) {
+		if (
+			purpose !== 'first_read' &&
+			assignment?.task_mode !== 'revise_argument' &&
+			!selectedModelId
+		) {
 			toast.error($i18n.t('Please select a model.'));
 			return;
 		}
@@ -1228,7 +1248,8 @@
 	};
 
 	const submit = async () => {
-		if (!canSubmitAssignment || editorLocked || isSubmitting || needsFirstRead) return;
+		if (!canSubmitAssignment || editorLocked || isSubmitting) return;
+		if (needsFirstRead && !bypassFirstRead) return;
 		const reflectionError = getReflectionAnswersError(
 			reflectionQuestions,
 			aiUsage,
@@ -1256,6 +1277,7 @@
 				final_content_html: noteHtml,
 				final_content_text: noteText,
 				ai_used: aiUsage === 'used',
+				allow_without_first_read: bypassFirstRead,
 				reflection_answers: buildReflectionAnswers(reflectionQuestions, aiUsage, reflectionDrafts),
 				data_completeness: {
 					version_data_complete: true,
@@ -1273,6 +1295,31 @@
 			toast.error(resolveErrorMessage(error, t));
 		} finally {
 			isSubmitting = false;
+		}
+	};
+
+	// 显式确认入口：只在服务端确认存在平台侧初读失败时出现，提交会如实记为非学生责任。
+	const submitWithoutFirstRead = async () => {
+		bypassConfirmOpen = false;
+		bypassFirstRead = true;
+		try {
+			await submit();
+		} finally {
+			bypassFirstRead = false;
+		}
+	};
+
+	const openConversationSection = async () => {
+		if (openingSection || !writingSession?.id) return;
+		openingSection = true;
+		try {
+			const result = await createConversationSection(localStorage.token, writingSession.id);
+			conversationSections = result.sections;
+			toast.success($i18n.t('已开启新对话段落，之前的对话保留为只读记录。'));
+		} catch (error) {
+			toast.error(resolveErrorMessage(error, t));
+		} finally {
+			openingSection = false;
 		}
 	};
 
@@ -1312,6 +1359,12 @@
 			review = workspace.review ?? null;
 			effectiveDueAt = workspace.effective_due_at ?? null;
 			canSwitchThinking = workspace.can_switch_thinking ?? false;
+			canSubmitWithoutFirstRead = workspace.can_submit_without_first_read === true;
+			firstReadBypassReason = workspace.first_read_bypass_reason ?? null;
+			conversationSections = Array.isArray(workspace.conversation_sections)
+				? workspace.conversation_sections
+				: [];
+			bypassConfirmOpen = false;
 			writingSession = {
 				...workspace.writing_session,
 				active_chat_id: workspace.active_chat_id ?? workspace.writing_session.active_chat_id
@@ -1461,7 +1514,7 @@
 	<Chat
 		writingFolderId={workspaceProject?.id ?? null}
 		bind:conversationLoading={chatLoading}
-		fixedTeachingModel={teachingSummary}
+		{fixedTeachingModel}
 		chatIdProp={currentChatId}
 		{projectBaseUrl}
 		responseInsertHandler={isReadOnly || isRevision(assignment?.task_mode)
@@ -1497,12 +1550,58 @@
 		rightPanelClassName="hidden lg:flex"
 	>
 		<svelte:fragment slot="input-accessory">
+			{#if teachingSummary?.follow_up}
+				<p class="px-4 py-1 text-xs text-gray-500 dark:text-gray-400">
+					{$i18n.t('当前对话模型')}：{teachingSummary.follow_up.name}
+				</p>
+			{/if}
+			{#if isAssignment && hasRevisionCoaching && !isReadOnly && currentChatId}
+				<ConversationSections
+					sections={conversationSections}
+					busy={openingSection}
+					disabled={openingSection || editorLocked || chatReadingBusy}
+					on:open={openConversationSection}
+				/>
+			{/if}
 			{#if canSubmitAssignment && needsFirstRead && !readingLocked}
 				<div role="status" class="px-4 py-2 text-sm text-amber-700 dark:text-amber-300">
 					{t('初稿已保存。请先完成 AI 初读，再提交作业。')}
-					<button class="ml-2 underline" disabled={editorLocked} on:click={() => runReading('first_read')}>
+					<button
+						class="ml-2 underline"
+						disabled={editorLocked}
+						on:click={() => runReading('first_read')}
+					>
 						{t('重试初读')}
 					</button>
+					{#if canSubmitWithoutFirstRead}
+						{#if bypassConfirmOpen}
+							<span class="ml-2">
+								{t(
+									firstReadBypassReason === 'platform_first_read_stalled'
+										? '平台的初读长时间没有返回。本次提交会如实记录为平台故障、非学生责任。'
+										: '平台初读确实没有完成。本次提交会如实记录为平台故障、非学生责任。'
+								)}
+							</span>
+							<button
+								class="ml-2 underline"
+								disabled={editorLocked || isSubmitting}
+								on:click={submitWithoutFirstRead}
+							>
+								{t('确认因平台故障直接提交')}
+							</button>
+							<button class="ml-2 underline" on:click={() => (bypassConfirmOpen = false)}>
+								{t('取消')}
+							</button>
+						{:else}
+							<button
+								class="ml-2 underline"
+								disabled={editorLocked}
+								on:click={() => (bypassConfirmOpen = true)}
+							>
+								{t('因平台故障直接提交')}
+							</button>
+						{/if}
+					{/if}
 				</div>
 			{/if}
 			{#if chatSaveBlocked || saveProblem || recoveryBackups.length}
@@ -1645,7 +1744,11 @@
 								<AssignmentBrief {assignment} />
 								{#if hasRevisionCoaching && !isReadOnly && !isSubmitted && !readingLocked}
 									<p class="mt-2 text-xs leading-relaxed text-gray-500">
-										{$i18n.t(needsFirstRead ? '初稿已保存。请先完成 AI 初读，再提交作业。' : '初稿已保存，还未交作业。你可以边聊边改，完成后点击「提交作业」。')}
+										{$i18n.t(
+											needsFirstRead
+												? '初稿已保存。请先完成 AI 初读，再提交作业。'
+												: '初稿已保存，还未交作业。你可以边聊边改，完成后点击「提交作业」。'
+										)}
 									</p>
 								{/if}
 								<ChallengeChecklist
@@ -1939,7 +2042,11 @@
 								<AssignmentBrief {assignment} />
 								{#if hasRevisionCoaching && !isReadOnly && !isSubmitted && !readingLocked}
 									<p class="mt-2 text-xs leading-relaxed text-gray-500">
-										{$i18n.t(needsFirstRead ? '初稿已保存。请先完成 AI 初读，再提交作业。' : '初稿已保存，还未交作业。你可以边聊边改，完成后点击「提交作业」。')}
+										{$i18n.t(
+											needsFirstRead
+												? '初稿已保存。请先完成 AI 初读，再提交作业。'
+												: '初稿已保存，还未交作业。你可以边聊边改，完成后点击「提交作业」。'
+										)}
 									</p>
 								{/if}
 								<ChallengeChecklist

@@ -48,6 +48,9 @@
 	const modelName = (id: string) => findModel(id)?.name ?? id;
 	$: firstCandidate = input.candidates[0];
 	$: firstModel = findModel(firstCandidate?.model_id ?? '');
+	// 追问对话默认沿用主模型与主档位；选了别的模型才按那个模型的能力给档位。
+	$: followUpModel = findModel(firstCandidate?.follow_up_model_id ?? '');
+	$: followUpThinkingModel = followUpModel ?? firstModel;
 
 	function notify() {
 		input = { ...input };
@@ -106,6 +109,14 @@
 					thinking: 'model_default'
 				}
 			]
+		};
+		dispatch('change');
+	}
+
+	function updateFollowUp(patch: Partial<AiCandidate>) {
+		input = {
+			...input,
+			candidates: input.candidates.map((c) => ({ ...c, ...patch }))
 		};
 		dispatch('change');
 	}
@@ -220,6 +231,49 @@
 						>
 							{#each allowedThinkingLevels(firstModel) as level}
 								<option value={level}>{thinkingLabel(level, firstModel, t)}</option>
+							{/each}
+						</select>
+					</label>
+
+					<label class="min-w-[200px] space-y-1">
+						<span class={RW_LABEL}>{$i18n.t('追问对话模型')}</span>
+						<select
+							class="w-full {RW_FIELD}"
+							value={firstCandidate?.follow_up_model_id ?? ''}
+							disabled={busy}
+							on:change={(e) => {
+								const value = e.currentTarget.value;
+								updateSharedSettings({
+									follow_up_model_id: value || null,
+									follow_up_thinking_level: value
+										? (firstCandidate?.follow_up_thinking_level ?? null)
+										: null
+								});
+							}}
+						>
+							<option value="">{$i18n.t('同辅导模型（默认）')}</option>
+							{#each models as model}
+								<option value={model.id}>{model.name}</option>
+							{/each}
+						</select>
+					</label>
+
+					<label class="min-w-[160px] space-y-1">
+						<span class={RW_LABEL}>{$i18n.t('追问对话思考档位')}</span>
+						<select
+							class="w-full {RW_FIELD}"
+							value={firstCandidate?.follow_up_thinking_level ?? ''}
+							disabled={busy || !followUpThinkingModel?.capabilities?.reasoning}
+							on:change={(e) => {
+								const value = e.currentTarget.value;
+								updateSharedSettings({
+									follow_up_thinking_level: value ? (value as AiCandidate['thinking']) : null
+								});
+							}}
+						>
+							<option value="">{$i18n.t('同辅导模型档位（默认）')}</option>
+							{#each allowedThinkingLevels(followUpThinkingModel) as level}
+								<option value={level}>{thinkingLabel(level, followUpThinkingModel, t)}</option>
 							{/each}
 						</select>
 					</label>
@@ -351,6 +405,51 @@
 								>
 									{#each allowedThinkingLevels(firstModel) as level}
 										<option value={level}>{thinkingLabel(level, firstModel, t)}</option>
+									{/each}
+								</select>
+							</label>
+
+							<label class="block space-y-1">
+								<span class={RW_LABEL}>{$i18n.t('追问对话模型')}</span>
+								<select
+									class="w-full {RW_FIELD}"
+									value={firstCandidate?.follow_up_model_id ?? ''}
+									disabled={busy}
+									on:change={(e) => {
+										const value = e.currentTarget.value;
+										updateFollowUp({
+											follow_up_model_id: value || null,
+											follow_up_thinking_level: value
+												? (firstCandidate?.follow_up_thinking_level ?? null)
+												: null
+										});
+									}}
+								>
+									<option value="">{$i18n.t('同辅导模型（默认）')}</option>
+									{#each models as model}
+										<option value={model.id}>{model.name}</option>
+									{/each}
+								</select>
+							</label>
+
+							<label class="block space-y-1">
+								<span class={RW_LABEL}>{$i18n.t('追问对话思考档位')}</span>
+								<select
+									class="w-full {RW_FIELD}"
+									value={firstCandidate?.follow_up_thinking_level ?? ''}
+									disabled={busy || !followUpThinkingModel?.capabilities?.reasoning}
+									on:change={(e) => {
+										const value = e.currentTarget.value;
+										updateFollowUp({
+											follow_up_thinking_level: value ? (value as AiCandidate['thinking']) : null
+										});
+									}}
+								>
+									<option value="">{$i18n.t('同辅导模型档位（默认）')}</option>
+									{#each allowedThinkingLevels(followUpThinkingModel) as level}
+										<option value={level}>
+											{thinkingLabel(level, followUpThinkingModel, t)}
+										</option>
 									{/each}
 								</select>
 							</label>

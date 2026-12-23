@@ -18,6 +18,8 @@ type Prompt = {
 	thinking_level?: string | null;
 	model_id?: string | null;
 	education_context?: ReadingContext;
+	/** 分节界标：这一段的第一条消息（提交时冻结），教师回放据此画分隔线。 */
+	section_index?: number | null;
 };
 export type SourceSnapshot = {
 	title: string;
@@ -37,6 +39,7 @@ export type TeacherConversationEvent = {
 	thinking_level: string | null;
 	model_id: string | null;
 	ai_step: AiStepKey | null;
+	section_index: number | null;
 	inserted_length: null;
 	source: SourceSnapshot | null;
 	run?: undefined;
@@ -87,6 +90,7 @@ export const teacherConversationEvents = (
 						? capturedStep
 						: 'coaching_chat'
 					: null,
+			section_index: item.section_index ?? null,
 			inserted_length: null,
 			source:
 				item.role === 'assistant' && typeof context?.source_text === 'string'
@@ -136,6 +140,7 @@ export const teacherConversationEvents = (
 			thinking_level: record.thinking,
 			model_id: record.model_id,
 			ai_step: record.purpose,
+			section_index: null,
 			inserted_length: null,
 			source: {
 				title: meta,

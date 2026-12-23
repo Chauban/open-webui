@@ -370,6 +370,7 @@ async def _build_submission_list_item(submission, assignment, db: Session):
         score=review.score if review else None,
         risk_summary=analysis.get('summary', {}),
         revision_overview=revision_overview,
+        first_read_bypass=(submission.stats_json or {}).get('first_read_bypass'),
     )
 
 
@@ -1485,17 +1486,31 @@ async def get_teacher_assignment_ai_settings(
     if assignment.task_mode == 'revise_argument':
         from open_webui.services.education.teaching_runtime import assignment_config, model_policy
         config = assignment_config(assignment, db)
-        coaching = CoachingThinking(control='teacher', level=config['ai']['thinking'], source='teacher', students_choose=False)
+        follow_up_model_id = config['ai'].get('follow_up_model_id')
+        follow_up_thinking = config['ai'].get('follow_up_thinking_level')
+        coaching = CoachingThinking(
+            control='teacher',
+            level=follow_up_thinking or config['ai']['thinking'],
+            source='teacher',
+            students_choose=False,
+        )
         allowed = (await model_policy()).model_ids
         for step in steps:
             if step.key in ('first_read', 'coaching_chat', 'revision_review', 'whole_review'):
+                # 追问对话可以单独指定更快的模型；其余步骤始终是主模型。
+                is_follow_up = step.key == 'coaching_chat'
+                model_id = follow_up_model_id if is_follow_up and follow_up_model_id else config['ai']['model_id']
                 step.model_source = 'teacher_chat_model'
-                step.model_id = config['ai']['model_id']
-                step.model_name = (models.get(step.model_id) or {}).get('name', step.model_id)
-                step.model_available = step.model_id in models and step.model_id in allowed
+                step.model_id = model_id
+                step.model_name = (models.get(model_id) or {}).get('name', model_id)
+                step.model_available = model_id in models and model_id in allowed
                 step.control = 'teacher'
-                step.thinking = config['ai']['thinking']
-                step.thinking_format = config['binding']['thinking_format']
+                step.thinking = (follow_up_thinking if is_follow_up and follow_up_thinking else None) or config['ai']['thinking']
+                step.thinking_format = (
+                    (models.get(model_id) or {}).get('thinking_format') or config['binding']['thinking_format']
+                    if is_follow_up and follow_up_model_id
+                    else config['binding']['thinking_format']
+                )
                 step.quirks = []
     return {
         'steps': steps,
@@ -2201,6 +2216,8 @@ async def get_assignment_workspace(
             review=review_view,
             effective_due_at=effective_due_at,
             can_switch_thinking=await _can_switch_thinking(assignment),
+            **_first_read_bypass_status(assignment, session, db),
+            conversation_sections=_conversation_sections(session, db),
             initial_state=initial_workspace_state(assignment, session, db, getattr(request.app.state, 'MODELS', {})),
         )
 
@@ -2216,8 +2233,34 @@ async def get_assignment_workspace(
         review=review_view,
         effective_due_at=effective_due_at,
         can_switch_thinking=await _can_switch_thinking(assignment),
+        **_first_read_bypass_status(assignment, session, db),
+        conversation_sections=_conversation_sections(session, db),
         initial_state=initial_workspace_state(assignment, session, db, getattr(request.app.state, 'MODELS', {})),
     )
+
+
+def _first_read_bypass_status(assignment, session, db: Session) -> dict:
+    """Whether this session may be submitted without a first read because of a platform failure."""
+    from open_webui.services.education.revision_reading import first_read_platform_failure
+
+    if assignment is None or not is_revision(assignment.task_mode):
+        return {'can_submit_without_first_read': False, 'first_read_bypass_reason': None}
+    bypass = first_read_platform_failure(session.id, db)
+    return {
+        'can_submit_without_first_read': bypass is not None,
+        'first_read_bypass_reason': bypass['reason'] if bypass else None,
+    }
+
+
+def _conversation_sections(session, db: Session) -> list[dict]:
+    from open_webui.models.chats import Chat
+    from open_webui.services.education.conversation_sections import normalized_sections
+
+    chat_id = session.active_chat_id or session.chat_id
+    chat = db.get(Chat, chat_id) if chat_id else None
+    if chat is None or chat.user_id != session.owner_user_id:
+        return []
+    return normalized_sections(chat)
 
 
 async def _can_switch_thinking(assignment) -> bool:
@@ -2423,6 +2466,8 @@ async def get_writing_workspace(
         review=review_view,
         effective_due_at=effective_due_at,
         can_switch_thinking=await _can_switch_thinking(assignment) if assignment else False,
+        **_first_read_bypass_status(assignment, session, db),
+        conversation_sections=_conversation_sections(session, db),
         initial_state=initial_workspace_state(assignment, session, db, getattr(request.app.state, 'MODELS', {})),
     )
 
@@ -2985,6 +3030,51 @@ async def upsert_writing_chat_message(
     return {'ok': True}
 
 
+@router.post('/writing-sessions/{session_id}/conversation-sections')
+async def create_conversation_section(
+    session: WritingSessionModel = Depends(require_owned_writing_session),
+    user=Depends(get_verified_user),
+    db: Session = Depends(get_session),
+):
+    """Open a new section in the single assignment conversation.
+
+    Nothing is deleted or rewritten: the marker only records where the model-facing
+    context starts, and every historical message stays readable.
+    """
+    from open_webui.models.chats import Chat
+    from open_webui.services.education.conversation_sections import (
+        append_section,
+        normalized_sections,
+        with_section,
+    )
+
+    if session.scope != 'assignment':
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Conversation sections need an assignment')
+    assignment = _get_assignment_or_404(session.assignment_id, db)
+    _ensure_assignment_access(user, assignment, db)
+    # 只有修订作业的聊天链路按界标裁剪上下文；其他作业写入界标不会改变任何模型上下文。
+    if not is_revision(assignment.task_mode):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail='Conversation sections are only available on revision assignments',
+        )
+    lock_assignment(assignment.id, db)
+    session = _get_workspace_session_or_404(session.id, db)
+    ensure_writing_session_writable(session, db)
+    chat_id = session.active_chat_id or session.chat_id
+    chat = db.get(Chat, chat_id) if chat_id else None
+    if chat is None or chat.user_id != session.owner_user_id or chat.folder_id != session.folder_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail='Start the assignment conversation before opening a new section',
+        )
+    section = append_section(chat, db)
+    chat.meta = with_section(chat, section)
+    db.commit()
+    db.refresh(chat)
+    return {'section': section, 'sections': normalized_sections(chat)}
+
+
 def _challenge_unresolved(challenge_session) -> list:
     closing = challenge_session.closing_summary_json
     return list(closing.unresolved or []) if closing else []
@@ -3222,6 +3312,7 @@ async def submit_assignment(
 
     def persist_submission():
         nonlocal prompt_timeline
+        first_read_bypass = None
         assignment = lock_assignment(assignment_id, db)
         if assignment and assignment.task_mode == 'revise_argument':
             from open_webui.models.teaching_trials import TeachingCall
@@ -3250,12 +3341,23 @@ async def submit_assignment(
 
         if is_revision(assignment.task_mode):
             from open_webui.models.education_types import RevisionReading
+            from open_webui.services.education.revision_reading import first_read_platform_failure
 
             completed = db.query(RevisionReading.id).filter_by(
                 writing_session_id=session.id, purpose='first_read', status='ready'
             ).first()
             if completed is None:
-                raise HTTPException(409, '请先完成 AI 初读，再提交作业。')
+                # 正常作业必须先完成初读。只有存在可证的平台侧初读失败、且学生显式确认时才放行；
+                # 客户端单方面传 allow_without_first_read=True 而没有平台故障证据，一律仍然拒绝。
+                if form_data.allow_without_first_read:
+                    first_read_bypass = first_read_platform_failure(session.id, db)
+                if first_read_bypass is None:
+                    raise HTTPException(
+                        409,
+                        '当前没有可证明的平台初读故障，不能跳过初读直接提交。'
+                        if form_data.allow_without_first_read
+                        else '请先完成 AI 初读，再提交作业。',
+                    )
 
         # 修订初稿作业不问「用了 AI 吗」:首轮通读是平台替学生发起的,一定用了。
         # 让学生自报只会多一个和对话记录矛盾的口子,所以这里一律记为用了,不看客户端。
@@ -3436,6 +3538,13 @@ async def submit_assignment(
             from open_webui.services.education.revision_reading import reading_records, published_return_feedback
 
             stats['revision_readings'] = reading_records(session.id, db, completed_only=True)
+            if first_read_bypass:
+                # 如实冻结：这一轮没有初读，责任在平台，不在学生。
+                stats['first_read_bypass'] = {
+                    'reason': first_read_bypass['reason'],
+                    'not_student_fault': True,
+                    'reading_id': first_read_bypass['reading_id'],
+                }
             if assignment.task_mode == 'revise_argument':
                 from open_webui.services.education.teaching_runtime import frozen_evidence
                 stats['teaching_evidence'] = frozen_evidence(session.id, db)

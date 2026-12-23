@@ -307,6 +307,18 @@
 							: 'border-[#E5EAF0] bg-[#FAFBFD] dark:border-gray-700 dark:bg-gray-850/60'}"
 					>
 						{#if row.event}
+							{#if row.event.section_index}
+								<p class="mb-2 flex items-center gap-2 text-xs text-[#647084] dark:text-gray-400">
+									<span class="h-px flex-1 bg-[#DCE2E9] dark:bg-gray-700" aria-hidden="true"></span>
+									<span
+										>{$i18n.t(
+											'学生在此开启了第 {{index}} 段新对话；之前的对话对 AI 不再可见，但完整保留。',
+											{ index: row.event.section_index }
+										)}</span
+									>
+									<span class="h-px flex-1 bg-[#DCE2E9] dark:bg-gray-700" aria-hidden="true"></span>
+								</p>
+							{/if}
 							<div class="mb-2 flex items-center justify-between gap-2 text-xs text-[#647084]">
 								<strong class="text-[#253448] dark:text-gray-200">{row.event.meta}</strong>
 								<span>{formatEpochTime(row.time)}</span>

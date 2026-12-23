@@ -27,6 +27,7 @@ from open_webui.services.education.teaching_runtime import (
     execution_version,
     fingerprint,
     resolve_binding,
+    resolve_follow_up_binding,
     validate_binding,
 )
 from open_webui.services.education.teaching_trials import serialize_trial
@@ -253,6 +254,8 @@ async def run_comparison(request, user, work_id, form, db):
 
             await ensure_available()
         binding = await resolve_binding(request, user, candidate)
+        if candidate.follow_up_model_id:
+            await resolve_follow_up_binding(request, user, candidate.follow_up_model_id)
         config = dict(
             ai=candidate.model_dump(),
             binding=binding,

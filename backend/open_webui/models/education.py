@@ -1700,6 +1700,10 @@ class AssignmentWorkspaceResponse(BaseModel):
     effective_due_at: Optional[int] = None
     # 老师把辅导对话的思考交给学生开关时为真；学生端据此显示「深度思考」开关。
     can_switch_thinking: bool = False
+    # 仅在存在可证的平台侧初读失败时为真；学生端据此显示「因平台故障直接提交」入口。
+    can_submit_without_first_read: bool = False
+    first_read_bypass_reason: Optional[str] = None
+    conversation_sections: list[dict] = Field(default_factory=list)
     initial_state: WorkspaceInitialState
 
 
@@ -1751,6 +1755,9 @@ class UnifiedWritingWorkspaceResponse(BaseModel):
     review: Optional[dict] = None
     effective_due_at: Optional[int] = None
     can_switch_thinking: bool = False
+    can_submit_without_first_read: bool = False
+    first_read_bypass_reason: Optional[str] = None
+    conversation_sections: list[dict] = Field(default_factory=list)
     initial_state: WorkspaceInitialState
 
 
@@ -1950,6 +1957,8 @@ class SubmissionCreateForm(BaseModel):
     final_content_html: Optional[str] = None
     final_content_text: str = Field(max_length=1_000_000)
     ai_used: bool
+    # 仅当存在可证的平台侧初读失败时才被服务端接受；客户端单方面为真不会放行。
+    allow_without_first_read: bool = False
     # 答案要对着作业当前的题目校验,题目不在请求里,所以交叉校验放在提交接口做。
     reflection_answers: list[ReflectionAnswerForm] = Field(
         default_factory=list, max_length=REFLECTION_MAX_QUESTIONS
@@ -2050,6 +2059,8 @@ class SubmissionListItem(BaseModel):
     risk_summary: Optional[dict] = None
     # 只有修订初稿作业有:修改清单概况与「终稿与初稿相同」,见 revision_items.summarize_revision_snapshot。
     revision_overview: Optional[dict] = None
+    # 平台故障导致无初读提交时的冻结标记；教师队列据此显示「非学生责任」徽章。
+    first_read_bypass: Optional[dict] = None
 
 
 class SubmissionReviewAssignment(AssignmentScoringConfig):

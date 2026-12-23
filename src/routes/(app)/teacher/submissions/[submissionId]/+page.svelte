@@ -867,6 +867,15 @@
 					</span>
 					<span>{$i18n.t('Submitted At')}: {formatEpoch(detail.submission.submitted_at)}</span>
 					<SubmissionTimingBadge timing={detail.timing} />
+					{#if detail?.submission?.stats_json?.first_read_bypass}
+						<EduBadge
+							soft
+							tone="amber"
+							title={$i18n.t('本次提交没有完成 AI 初读，原因是平台侧故障，责任不在学生。')}
+						>
+							{$i18n.t('平台故障无初读提交（非学生责任）')}
+						</EduBadge>
+					{/if}
 					{#if detail.timing?.is_late}
 						<span class="font-medium text-rose-700 dark:text-rose-300">
 							{$i18n.t('Deadline at submission')}: {formatEpoch(detail.timing.effective_due_at)}

@@ -24,6 +24,14 @@ def student_teaching_summary(assignment, db, models):
     name = db.scalar(select(Model.name).where(Model.id == model_id))
     if not name:
         name = student_model_name(model_id, None, None)
+    follow_up_model_id = config['ai'].get('follow_up_model_id')
+    follow_up = None
+    if follow_up_model_id:
+        follow_up_name = db.scalar(select(Model.name).where(Model.id == follow_up_model_id))
+        follow_up = {
+            'id': follow_up_model_id,
+            'name': follow_up_name or student_model_name(follow_up_model_id, None, None),
+        }
     # Only the same student-visible fields as the independent summary endpoint.
     return {
         'id': model_id,
@@ -32,6 +40,7 @@ def student_teaching_summary(assignment, db, models):
         'revision': config['ai_revision'],
         'change_summary': config['change_summary'],
         'thinking': config['ai']['thinking'],
+        'follow_up': follow_up,
         'info': {'meta': {'capabilities': config['binding']['capabilities']}},
     }
 
