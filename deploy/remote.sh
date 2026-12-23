@@ -78,7 +78,28 @@ else
     step "只改了后端，跳过构建"
 fi
 
+step "对齐构建号"
+# 诊断日志优先读 DEPLOYMENT_ID；遗留的 WEBUI_BUILD_HASH 不更新就会一直打印过期构建号，
+# 这里按本次目标提交对齐（只改已有的一行，不新增变量，也不打印文件内容）。
+# 不能用 sed -i：它会换新 inode，环境文件属主变成 root:root（权限仍是 600），
+# User=rightwrite 的 migrate.sh / backup.sh 就读不到环境文件，应用起不来。
+# 改为把结果原地覆写回同一个文件，保留 inode、属主、权限、ACL 与符号链接。
+ENV_FILE=/opt/rightwrite/rightwrite.env
+if [ -f "$ENV_FILE" ] && grep -q '^WEBUI_BUILD_HASH=' "$ENV_FILE"; then
+    tmp=$(mktemp) || fail "无法创建临时文件，未对齐构建号（应用已停止）"
+    trap 'rm -f "$tmp"' EXIT
+    if sed "s|^WEBUI_BUILD_HASH=.*|WEBUI_BUILD_HASH=$TARGET|" "$ENV_FILE" > "$tmp" && cat "$tmp" > "$ENV_FILE"; then
+        echo "  WEBUI_BUILD_HASH 已对齐到 $TARGET"
+    else
+        fail "未能对齐 WEBUI_BUILD_HASH（应用已停止）"
+    fi
+    rm -f "$tmp"
+    trap - EXIT
+fi
+
 step "启动应用（ExecStartPre 执行迁移）"
+# 启动前自检：环境文件必须仍然能被应用用户读到，否则 ExecStartPre 的 migrate.sh 会直接失败。
+as_app test -r "$ENV_FILE" || fail "环境文件 $ENV_FILE 对应用用户不可读"
 if ! systemctl start rightwrite; then
     journalctl -u rightwrite -n 40 -o cat --no-pager
     fail "启动失败，应用未运行"

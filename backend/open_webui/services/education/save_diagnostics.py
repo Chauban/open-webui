@@ -9,7 +9,10 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException
 
-from open_webui.env import WEBUI_BUILD_HASH
+from open_webui.env import DEPLOYMENT_ID, WEBUI_BUILD_HASH
+
+# 优先用实际构建号(DEPLOYMENT_ID);遗留的 WEBUI_BUILD_HASH 常常是过期的,只在没有构建号时兜底。
+BUILD_ID = DEPLOYMENT_ID or WEBUI_BUILD_HASH
 
 log = logging.getLogger(__name__)
 SAVE_ACTIONS = {'autosave', 'versions', 'operations', 'provenance', 'pending-draft', 'draft-baseline'}
@@ -73,7 +76,7 @@ class WritingSaveRoute(APIRoute):
                     status,
                     code,
                     field,
-                    re.sub(r'[^A-Za-z0-9._-]', '', WEBUI_BUILD_HASH)[:80],
+                    re.sub(r'[^A-Za-z0-9._-]', '', BUILD_ID)[:80],
                     request.headers.get('X-Writing-Client-Build', '')
                     if re.fullmatch(r'[A-Za-z0-9._-]{1,80}', request.headers.get('X-Writing-Client-Build', ''))
                     else 'unknown',

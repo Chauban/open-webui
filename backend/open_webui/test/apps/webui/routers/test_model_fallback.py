@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -241,11 +242,63 @@ def test_self_and_cycles_rejected(routing):
         asyncio.run(model_fallback.validate_model_fallback(routing.request, admin, form))
 
 
-def test_disabled_backup_rejected(routing):
+def test_disabled_backup_degrades_to_primary_with_warning(routing, caplog):
+    """主模型可用时,失效的备用配置只记 warning,不阻断正常请求。"""
+    r = routing
+    r.sources['google/backup'].is_active = False
+    r.outcomes[:] = [FakeResponse(200, OK)]
+    with caplog.at_level(logging.WARNING, logger='open_webui.utils.model_fallback'):
+        assert run(r) == OK
+    assert len(r.sent) == 1
+    assert json.loads(r.sent[0]['data'])['model'] == 'primary'
+    assert not r.statuses
+    assert 'google/backup' in caplog.text
+
+
+def test_disabled_backup_is_not_used_after_primary_timeout(routing):
+    """主模型超时时也不会回落到已停用的备用模型:只发主模型一次,返回中文 504。"""
+    r = routing
+    r.sources['google/backup'].is_active = False
+    r.outcomes[:] = [TimeoutError()]
+    with pytest.raises(HTTPException) as error:
+        run(r)
+    assert len(r.sent) == 1
+    assert not r.statuses
+    assert error.value.status_code == 504
+    assert error.value.detail == '模型响应超时，请稍后重试。'
+
+
+def test_unavailable_primary_without_usable_backup_still_errors(routing, monkeypatch):
+    """主模型本身不可用且没有可用备用时照常报错,不会静默成功。"""
+    r = routing
+    r.sources['google/backup'].is_active = False
+    del r.request.app.state.OPENAI_MODELS['primary']
+    monkeypatch.setattr(openai, 'get_all_models', AsyncMock(return_value={'data': []}))
+    with pytest.raises(HTTPException) as error:
+        run(r)
+    assert error.value.status_code == 404
+    assert not r.sent
+
+
+def test_admin_save_still_rejects_disabled_backup(routing):
+    """管理员保存配置时的校验保持严格:停用的备用模型仍然 400。"""
+    admin = SimpleNamespace(role='admin')
     routing.sources['google/backup'].is_active = False
-    with pytest.raises(HTTPException):
-        run(routing)
-    assert not routing.sent
+    form = SimpleNamespace(id='primary', base_model_id=None, meta=ModelMeta(fallback_model_id='google/backup'))
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(model_fallback.validate_model_fallback(routing.request, admin, form))
+    assert error.value.status_code == 400
+    assert '备用模型' in error.value.detail
+
+
+def test_non_admin_never_sees_admin_settings_guidance(routing):
+    """学生与教师只看得到「暂时不可用」,看不到管理员的设置路径。"""
+    routing.sources['google/backup'].is_active = False
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(model_fallback.provider_route(routing.request, routing.user, 'google/backup'))
+    assert error.value.status_code == 400
+    assert error.value.detail == model_fallback.UNAVAILABLE_FOR_NON_ADMIN
+    assert '设置' not in error.value.detail
 
 
 def test_options_keep_provider_identity_without_credentials(routing, monkeypatch):

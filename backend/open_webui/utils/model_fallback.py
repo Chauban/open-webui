@@ -10,6 +10,13 @@ from open_webui.models.models import Models
 
 log = logging.getLogger(__name__)
 
+# 学生与教师只看得到「暂时不可用」;完整排障步骤只给管理员。
+UNAVAILABLE_FOR_NON_ADMIN = '模型暂时不可用，请稍后重试；如仍失败，请联系老师。'
+
+
+def unavailable_detail(user, admin_detail: str) -> str:
+    return admin_detail if getattr(user, 'role', None) == 'admin' else UNAVAILABLE_FOR_NON_ADMIN
+
 
 def connection_fingerprint(url, config):
     return hashlib.sha256(
@@ -44,15 +51,15 @@ async def provider_route(request, user, model_id):
         or model.get('direct')
         or (info and (not info.is_active or info.base_model_id))
     ):
-        raise HTTPException(400, '备用模型必须是已启用的服务端直连模型。')
+        raise HTTPException(400, unavailable_detail(user, '备用模型必须是已启用的服务端直连模型。'))
     url, _, config = await get_openai_connection(model['urlIdx'])
     if not config.get('enable', True):
-        raise HTTPException(400, '备用模型连接已停用。')
+        raise HTTPException(400, unavailable_detail(user, '备用模型连接已停用。'))
     # These routes use OpenAI chat/responses adapters, not native Anthropic or pipelines.
     from open_webui.utils.anthropic import is_anthropic_url
 
     if is_anthropic_url(url):
-        raise HTTPException(400, '备用线路暂不支持原生 Anthropic 接口。')
+        raise HTTPException(400, unavailable_detail(user, '备用线路暂不支持原生 Anthropic 接口。'))
     route = {
         'model_id': model_id,
         'capabilities': {
@@ -67,7 +74,13 @@ async def resolve_fallback(request, user, source_info):
     target = source_info.meta.fallback_model_id if source_info else None
     if not target:
         return None
-    route, _, _, _ = await provider_route(request, user, target)
+    try:
+        route, _, _, _ = await provider_route(request, user, target)
+    except HTTPException as error:
+        # 历史配置里的备用模型已停用 / 被删 / 连接失效:主模型仍可用时不该阻断正常请求,
+        # 本次降级为不使用备用。管理员在后台保存配置时的校验仍然严格(走 validate_model_fallback)。
+        log.warning('Skipping unusable fallback model %s (status %s)', target, error.status_code)
+        return None
     return route
 
 

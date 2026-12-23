@@ -3,6 +3,7 @@
 	import DisclosureChevron from '$lib/components/common/DisclosureChevron.svelte';
 	import { disclosureSlide } from '$lib/utils/disclosure';
 	import { pollReadingProgress } from './reading-progress';
+	import { createReadingWatchdog } from './reading-watchdog';
 	import { teachingApi } from '$lib/apis/education/teaching';
 	import { workspaceBackground } from '$lib/utils/workspace-background';
 	let teachingSummary = null;
@@ -168,8 +169,9 @@
 		void refreshWorkspaceSidebar();
 	}
 	let releaseRetry: (() => void) | null = null;
+	// 返回是否真的写进了本浏览器备份：调用方据此决定能不能继续做会覆盖本地稿的动作。
 	const backupDraft = () => {
-		if (!writingSession || !backupStore) return;
+		if (!writingSession || !backupStore) return false;
 		try {
 			backupStore.write({
 				document: noteJson ?? textDocument(noteText),
@@ -179,8 +181,10 @@
 				pendingVersion
 			});
 			localSafe = true;
+			return true;
 		} catch {
 			localSafe = false;
+			return false;
 		}
 	};
 	const copyDraft = async () => {
@@ -222,6 +226,18 @@
 		if (autoSaveTimer) clearTimeout(autoSaveTimer);
 		autoSaveTimer = null;
 		void persistDraft('manual', { force: true });
+	};
+	// 冲突时先保住本地稿，再换成服务器上的最新稿件；不静默丢弃未同步内容。
+	const reloadLatestDraft = async () => {
+		// 备份没写成功就中止：重新加载会用服务器内容覆盖本地稿，备份失败等于静默丢稿。
+		if (!backupDraft()) {
+			toast.error(t('本浏览器无法备份稿件，已取消重新加载。请先复制全文或下载文字备份。'));
+			return;
+		}
+		// 只有真正加载成功才清保存提示、才报成功；加载失败或被更新的加载抢占时保持原状。
+		if (!(await load())) return;
+		chatSaveBlocked = false;
+		toast.info($i18n.t('已重新加载最新稿件。未同步的内容保留在本浏览器备份里。'));
 	};
 	const loginAgain = () => {
 		backupDraft();
@@ -373,24 +389,72 @@
 		!isReadOnly &&
 		(readingPending || chatReadingBusy || readings.some((record) => record.status === 'running'));
 	$: editorLocked = isReadOnly || readingLocked || Boolean(currentChatId && chatLoading);
+	// 阅读锁定看门狗：锁定期间超过阈值没有任何进展就判定「可能卡住」，把恢复控件交回给学生。
+	let readingStuck = false;
+	const readingWatchdog = createReadingWatchdog(() => {
+		if (!disposed) readingStuck = true;
+	});
+	$: readingProgressKey = [
+		readingLocked,
+		readingBusy,
+		chatReadingBusy,
+		readings.map((record) => `${record.purpose}:${record.status}`).join(',')
+	].join('|');
+	$: if (readingProgressKey) {
+		if (!readingLocked || chatReadingBusy) {
+			// 没锁定、或正在流式输出（看得见的进展）时不计时，避免把正常的长回复误判成卡住。
+			readingWatchdog.stop();
+			readingStuck = false;
+		} else {
+			readingStuck = false;
+			readingWatchdog.progress();
+		}
+	}
+	// 恢复动作必须显式重新计时：服务端状态没变时 readingProgressKey 不变，响应式块不会重跑，
+	// 看门狗一旦触发就再也不会重新武装，学生会被永久锁死且看不到恢复条。
+	const rearmReadingWatchdog = () => {
+		readingStuck = false;
+		if (readingLocked && !chatReadingBusy) readingWatchdog.progress();
+	};
+	const rereadReading = () => {
+		rearmReadingWatchdog();
+		// 不再强行清 readingBusy（会和仍在飞的旧请求竞态）；改由 runReading 用 force 接管，
+		// 旧请求靠 readingRequestToken 失效。
+		void runReading('first_read', { force: true });
+	};
+	const refreshReadingState = () => {
+		rearmReadingWatchdog();
+		void refreshRevisionItems();
+	};
 	let revisionTimer: ReturnType<typeof setTimeout> | null = null;
+	const scheduleRevisionRefresh = () => {
+		// 重新赋值前先清掉旧句柄，否则旧定时器句柄丢失，销毁时也清不掉。
+		if (revisionTimer) clearTimeout(revisionTimer);
+		revisionTimer = setTimeout(() => void refreshRevisionItems(), 4000);
+	};
+	let readingRequestToken = 0;
 	$: hasRevisionCoaching =
 		isAssignment && isRevision(assignment?.task_mode) && !!writingSession?.draft_baseline_at;
-	const runReading = async (purpose: ReadingPurpose) => {
-		if (disposed || readingBusy || !writingSession?.id || isReadOnly) return;
+	const runReading = async (purpose: ReadingPurpose, options: { force?: boolean } = {}) => {
+		const force = options?.force === true;
+		if (disposed || (!force && readingBusy) || !writingSession?.id || isReadOnly) return;
 		if (purpose !== 'first_read' && assignment?.task_mode !== 'revise_argument' && !selectedModelId) {
 			toast.error($i18n.t('Please select a model.'));
 			return;
 		}
+		// 每次请求一个单调递增的令牌：被 force 接管后，旧请求的返回与收尾都不再生效。
+		const requestToken = ++readingRequestToken;
 		readingBusy = true;
 		const baseline = writingSession.draft_baseline_at;
 		const generation = loadGeneration;
 		const token = localStorage.token;
 		const current = () =>
 			!disposed &&
+			requestToken === readingRequestToken &&
 			generation === loadGeneration &&
 			token === localStorage.token &&
 			writingSession.draft_baseline_at === baseline;
+		const previous = readings.find((record) => record.purpose === purpose) ?? null;
 		try {
 			if (purpose !== 'first_read') await flushDraftBeforeChat();
 			if (!current()) return;
@@ -402,24 +466,43 @@
 					if (current() && writingSession?.id === sessionId) readings = records;
 				}
 			);
-			await requestRevisionReading(token, sessionId, purpose,
-				assignment?.task_mode === 'revise_argument' ? undefined : selectedModelId);
+			const requested = await requestRevisionReading(
+				token,
+				sessionId,
+				purpose,
+				assignment?.task_mode === 'revise_argument' ? undefined : selectedModelId,
+				{ force }
+			);
 			if (!current()) return;
+			// 服务端仍在处理上一次阅读（没重新认领）时明确告诉学生，而不是静默无响应。
+			if (
+				previous &&
+				requested &&
+				requested.status === 'running' &&
+				requested.id === previous.id &&
+				requested.created_at === previous.created_at &&
+				requested.sequence_no === previous.sequence_no
+			) {
+				toast.info(t('服务端仍在处理上一次阅读，请稍候。'));
+			}
 			stopReadingProgress?.();
+			stopReadingProgress = null;
 			const next = await getRevisionReadings(token, sessionId);
 			if (!current()) return;
 			readings = next;
-			if (readings.some((record) => record.status === 'running'))
-				revisionTimer = setTimeout(() => void refreshRevisionItems(), 4000);
+			if (readings.some((record) => record.status === 'running')) scheduleRevisionRefresh();
 		} catch (error) {
 			if (current()) {
 				toast.error(resolveErrorMessage(error, t));
-				revisionTimer = setTimeout(() => void refreshRevisionItems(), 4000);
+				scheduleRevisionRefresh();
 			}
 		} finally {
-			stopReadingProgress?.();
-			stopReadingProgress = null;
-			readingBusy = false;
+			// 只有最新请求才能收尾：旧请求不能杀掉新请求的轮询器，也不能把界面标成不忙。
+			if (requestToken === readingRequestToken) {
+				stopReadingProgress?.();
+				stopReadingProgress = null;
+				readingBusy = false;
+			}
 		}
 	};
 	const refreshRevisionItems = async () => {
@@ -440,9 +523,12 @@
 	};
 	const resumeRevisionReading = async (startFirstRead = false) => {
 		if (disposed || !hasRevisionCoaching) return;
-		if (revisionTimer) clearTimeout(revisionTimer);
-		if (readings.some((r) => r.status === 'running') && !isReadOnly)
-			revisionTimer = setTimeout(() => void refreshRevisionItems(), 4000);
+		if (readings.some((r) => r.status === 'running') && !isReadOnly) {
+			scheduleRevisionRefresh();
+		} else if (revisionTimer) {
+			clearTimeout(revisionTimer);
+			revisionTimer = null;
+		}
 		if (
 			startFirstRead &&
 			!isReadOnly &&
@@ -1152,12 +1238,13 @@
 		}
 	};
 
+	// 返回是否真正加载成功：失败或被更新的加载抢占都返回 false，调用方不能据此报成功。
 	const load = async (startFirstRead = false) => {
 		const generation = ++loadGeneration;
 		const token = localStorage.token;
 		try {
 			const workspace = await loadWorkspace();
-			if (disposed || generation !== loadGeneration || token !== localStorage.token) return;
+			if (disposed || generation !== loadGeneration || token !== localStorage.token) return false;
 			const initial =
 				workspace.initial_state as import('$lib/apis/education/types').WorkspaceInitialState;
 			// Missing required state is a failed load, never evidence that no initial reading exists.
@@ -1213,15 +1300,17 @@
 			selectedFolder.set(workspaceProject);
 			// The workspace response contains all necessary initial business state.
 			await tick();
-			if (disposed || generation !== loadGeneration) return;
+			if (disposed || generation !== loadGeneration) return false;
 			if (showComposition) void refreshProcessSummary();
 			loaded = true;
 			void resumeRevisionReading(startFirstRead);
+			return true;
 		} catch (error) {
-			if (disposed || generation !== loadGeneration) return;
+			if (disposed || generation !== loadGeneration) return false;
 			preparingReading = false;
 			loadError = resolveErrorMessage(error, t);
 			toast.error(loadError);
+			return false;
 		}
 	};
 
@@ -1238,6 +1327,7 @@
 		disposed = true;
 		loadGeneration++;
 		releaseRetry?.();
+		readingWatchdog.stop();
 		stopReadingProgress?.();
 		if (revisionTimer) clearTimeout(revisionTimer);
 		if (
@@ -1338,6 +1428,7 @@
 		disableContextActions={isRevision(assignment?.task_mode)}
 		allowAssignmentWorkspaceChat={isAssignment}
 		lockModelOverrides={isAssignment}
+		lockModelSelection={isAssignment && isRevision(assignment?.task_mode)}
 		extraRequestParams={showThinkingSwitch && !thinkingAlwaysOn && !thinkingOn
 			? { thinking_level: 'off' }
 			: {}}
@@ -1537,6 +1628,7 @@
 				onRestore={restoreBackup}
 				onDiscard={discardBackup}
 				onDownloadBackup={(backup) => downloadWritingBackup(backup.data.document)}
+				onReload={reloadLatestDraft}
 			/>
 			<ReadingLock
 				locked={readingLocked}
@@ -1544,6 +1636,9 @@
 				retrying={readings.some(
 					(record) => record.status === 'running' && record.context?.retrying
 				)}
+				stuck={readingStuck}
+				onReread={rereadReading}
+				onRefresh={refreshReadingState}
 			>
 				<div
 					class="min-h-0 flex-1 overflow-y-auto px-5 py-5 {needsDraftBaseline
@@ -1812,8 +1907,14 @@
 					onRestore={restoreBackup}
 					onDiscard={discardBackup}
 					onDownloadBackup={(backup) => downloadWritingBackup(backup.data.document)}
+					onReload={reloadLatestDraft}
 				/>
-				<ReadingLock locked={readingLocked}>
+				<ReadingLock
+					locked={readingLocked}
+					stuck={readingStuck}
+					onReread={rereadReading}
+					onRefresh={refreshReadingState}
+				>
 					<div
 						class="min-h-0 flex-1 overflow-y-auto px-5 py-5 {needsDraftBaseline
 							? 'flex flex-col !overflow-hidden'

@@ -12,6 +12,20 @@ test.each([400, 401, 403, 404, 409, 413, 422])(
 test.each([408, 429, 500, 502, 503, 504])('can retry transient HTTP %i failures', (status) => {
 	expect(writingSaveProblem({ status }).retryable).toBe(true);
 });
+test('只有稿件冲突错误码与无错误码的 409 才标成冲突', () => {
+	expect(writingSaveProblem({ status: 409 }).conflict).toBe(true);
+	expect(writingSaveProblem({ status: 409, code: 'draft_revision_conflict' }).conflict).toBe(true);
+	expect(writingSaveProblem({ status: 409, code: 'baseline_already_submitted' }).conflict).toBe(
+		true
+	);
+	// 带其他错误码的 409 不是稿件冲突：重新加载最新稿件解决不了，不能给出那个出口。
+	expect(writingSaveProblem({ status: 409, code: 'ASSIGNMENT_WORKSPACE_CORRUPTED' }).conflict).toBe(
+		false
+	);
+	expect(writingSaveProblem({ status: 409, code: 'some_other_code' }).conflict).toBe(false);
+	expect(writingSaveProblem({ status: 500 }).conflict).toBe(false);
+});
+
 test('preserves authentication, review, format and diagnostic distinctions', () => {
 	expect(writingSaveProblem({ status: 401 }).login).toBe(true);
 	expect(

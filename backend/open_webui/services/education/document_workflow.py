@@ -83,7 +83,11 @@ def save_pending_draft(session, form, db):
     note = db.get(Note, session.note_id)
     old = (note.data or {}).get('pending_draft') or {'revision': 0}
     if old['revision'] != form.expected_revision:
-        raise HTTPException(409, 'This draft changed in another window. Reload before saving.')
+        raise HTTPException(
+            409,
+            'This draft changed in another window. Reload before saving.',
+            headers={'X-Writing-Error-Code': 'draft_revision_conflict'},
+        )
     content = checked_content(form.content_json, '', session.id, db)
     for selection in form.materials:
         row = db.get(WritingMaterial, selection.id)

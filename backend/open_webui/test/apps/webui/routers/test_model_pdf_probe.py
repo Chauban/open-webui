@@ -164,7 +164,9 @@ def test_probe_bypasses_fallback_and_health_recorder(routing, records):
     }
     with pytest.raises(HTTPException) as exc:
         asyncio.run(openai.generate_chat_completion(routing.request, body, routing.user))
-    assert exc.value.status_code == 500
+    # 探针禁用备用线路时走主线路直发：超时同样统一成中文 504，不再返回上游英文 500。
+    assert exc.value.status_code == 504
+    assert exc.value.detail == '模型响应超时，请稍后重试。'
     assert [json.loads(req['data'])['model'] for req in routing.sent] == ['primary']
     assert records == []
 

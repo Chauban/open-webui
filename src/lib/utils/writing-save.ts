@@ -2,6 +2,8 @@ export type WritingSaveProblem = {
 	message: string;
 	retryable: boolean;
 	login: boolean;
+	/** 另一处已改过这份稿件：需要「重新加载最新稿件」而不是重试保存。 */
+	conflict: boolean;
 	requestId?: string;
 	field?: string;
 	retryAfterMs?: number;
@@ -31,8 +33,15 @@ export function writingSaveProblem(error: any): WritingSaveProblem {
 		error?.name === 'TimeoutError'
 	)
 		message = '网络连接中断或保存超时，请检查网络后重试。';
+	const code = typeof error?.code === 'string' ? error.code : '';
 	return {
 		message,
+		// 只有真正的稿件冲突才算冲突：带其他错误码的 409（作业损坏、尚未提交初稿等）重新加载解决不了，
+		// 给学生「重新加载最新稿件」的出口只会误导。只有服务端没给错误码时才回退按状态码判断。
+		conflict:
+			code === 'draft_revision_conflict' ||
+			code === 'baseline_already_submitted' ||
+			(!code && status === 409),
 		retryable:
 			status === 408 ||
 			status === 429 ||

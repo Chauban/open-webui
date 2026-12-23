@@ -945,6 +945,33 @@ WEBUI_NAME = os.getenv('WEBUI_NAME', 'RightWrite')
 # https://docs.openwebui.com/license.
 WEBUI_FAVICON_URL = 'https://openwebui.com/favicon.png'
 WEBUI_BUILD_HASH = os.getenv('WEBUI_BUILD_HASH', 'dev-build')
+
+def _positive_int_env(name: str, default: int) -> int:
+    """读取正整数上限；写错（空格、1_6、16张、0、负数）不能崩服，也不能把上限变成 0。
+
+    migrate.sh 与 uvicorn 都会 import 本模块，一次笔误就全站起不来；上限变成 0 则所有带图请求 413。
+    """
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        log.warning('%s=%r 不是整数，已回退默认值 %s', name, raw, default)
+        return default
+    if value <= 0:
+        log.warning('%s=%r 不是正整数，已回退默认值 %s', name, raw, default)
+        return default
+    return value
+
+
+# 普通对话把附件图片内联成 base64 之前的上限:先计数、再边读边累计原始字节,超限立刻 413,
+# 不会把整批原图读进内存再报错。
+CHAT_IMAGE_INLINE_MAX_COUNT = _positive_int_env('CHAT_IMAGE_INLINE_MAX_COUNT', 16)
+CHAT_IMAGE_INLINE_MAX_BYTES = _positive_int_env('CHAT_IMAGE_INLINE_MAX_BYTES', 24 * 1024 * 1024)
+
+# 发给服务商的 JSON 请求体字节预算;连接设置里的 max_payload_bytes 可按连接覆盖。
+OPENAI_MAX_PAYLOAD_BYTES = _positive_int_env('OPENAI_MAX_PAYLOAD_BYTES', 48 * 1024 * 1024)
 TRUSTED_SIGNATURE_KEY = os.getenv('TRUSTED_SIGNATURE_KEY', '')
 
 ####################################

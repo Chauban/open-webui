@@ -32,6 +32,7 @@ from open_webui.env import (
     ENABLE_OPENAI_API_PASSTHROUGH,
     FORWARD_SESSION_INFO_HEADER_CHAT_ID,
     MODELS_CACHE_TTL,
+    OPENAI_MAX_PAYLOAD_BYTES,
     REDIS_KEY_PREFIX,
 )
 from open_webui.events import EVENTS, publish_event, publish_model_provider_request_failed
@@ -1569,6 +1570,27 @@ async def generate_chat_completion(request: Request, form_data: dict, user):
     return await diagnostics.observe(response, finalize=external is None) if diagnostics is not None else response
 
 
+def _resolve_max_payload_bytes(raw):
+    """连接级 max_payload_bytes 只接受不小于 1024 的整数，其余一律回退默认预算。
+
+    数字 0 与字符串 "0"、负数、浮点、布尔都必须同样回退：预算被解析成 0 会让该连接的所有请求 413。
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+        log.warning('Ignoring invalid max_payload_bytes %r; using the default budget', raw)
+        return None
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        log.warning('Ignoring invalid max_payload_bytes %r; using the default budget', raw)
+        return None
+    if value < 1024:
+        log.warning('Ignoring max_payload_bytes %r below 1024; using the default budget', raw)
+        return None
+    return value
+
+
 class _PrimaryRouteMissing(Exception):
     """The provider catalog no longer contains the primary transport."""
 
@@ -1826,6 +1848,16 @@ async def _generate_chat_completion(
     provider_payload = copy.deepcopy(payload)
     payload = JSONCodec.dumps(payload)
 
+    # 出站前先量体积:超限就地 413,不白等上游拒收。主线路与备用线路都走这里。
+    configured_max_payload_bytes = _resolve_max_payload_bytes(api_config.get('max_payload_bytes'))
+    max_payload_bytes = (
+        configured_max_payload_bytes if configured_max_payload_bytes is not None else OPENAI_MAX_PAYLOAD_BYTES
+    )
+    payload_bytes = len(payload.encode('utf-8'))
+    if payload_bytes > max_payload_bytes:
+        log.warning('Outbound payload of %s bytes exceeds the %s byte budget', payload_bytes, max_payload_bytes)
+        raise HTTPException(413, '本次发送的内容和图片体积超过上限，请减少图片或压缩后重试。')
+
     r = None
     streaming = False
     response = None
@@ -1992,8 +2024,12 @@ async def _generate_chat_completion(
 
             return response
     except Exception as e:
-        if fallback_plan and isinstance(e, asyncio.TimeoutError):
-            raise
+        if isinstance(e, asyncio.TimeoutError):
+            if fallback_plan:
+                # 交给上层决定是否切到备用线路。
+                raise
+            # 备用被降级后走主线路直发：超时同样给中文 504，不把上游英文品牌错误露给学生。
+            raise HTTPException(504, '模型响应超时，请稍后重试。') from e
         if diagnostics and diagnostics.attempts:
             from open_webui.utils.model_health import error_reason
             diagnostics.attempts[-1].finish(error_reason(e))

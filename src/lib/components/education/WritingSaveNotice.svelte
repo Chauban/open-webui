@@ -11,6 +11,7 @@
 	export let readonly = false;
 	export let chatBlocked = false;
 	export let onRetry = () => {};
+	export let onReload = () => {};
 	export let onLogin = () => {};
 	export let onCopy = () => {};
 	export let onDownload = () => {};
@@ -38,6 +39,11 @@
 			{:else if problem}<p class="mt-1 text-xs">
 					{$i18n.t('当前稿件已备份在本浏览器，尚未全部同步到服务器。')}
 				</p>{/if}
+			{#if problem?.conflict}<p class="mt-1">
+					{$i18n.t(
+						'另一处已经改过这份稿件。重新加载会换成服务器上的最新版本；当前未同步的内容会留在这台浏览器的备份里。'
+					)}
+				</p>{/if}
 			{#if chatBlocked}<p class="mt-1">
 					{$i18n.t('消息尚未发送，输入已保留。请先处理稿件保存，再点击发送。')}
 				</p>{/if}
@@ -54,6 +60,11 @@
 				{#if problem?.login}<button class={button} on:click={onLogin}>{$i18n.t('重新登录')}</button>
 				{:else}<button class={button} disabled={busy || readonly} on:click={onRetry}
 						>{$i18n.t('重试保存')}</button
+					>{/if}
+				{#if problem?.conflict}<button
+						class={button}
+						disabled={busy || readonly}
+						on:click={onReload}>{$i18n.t('重新加载最新稿件')}</button
 					>{/if}
 				<button class={button} on:click={onCopy}>{$i18n.t('复制全文')}</button>
 				<button class={button} on:click={onDownload}>{$i18n.t('下载文字备份')}</button>

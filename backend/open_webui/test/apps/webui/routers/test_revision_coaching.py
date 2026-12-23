@@ -767,3 +767,47 @@ def test_current_draft_attachment_does_not_rewrite_student_messages():
     assert len(multimodal[0]['content']) == 1
     assert len(attached[0]['content']) == 2
     assert '""' in attached[0]['content'][-1]['text']
+
+
+def test_reading_request_force_is_optional_and_backward_compatible():
+    assert readings.ReadingRequest(purpose='first_read').force is False
+    assert readings.ReadingRequest(purpose='first_read', force=True).force is True
+    with pytest.raises(Exception):
+        readings.ReadingRequest(purpose='first_read', reread=True)
+
+
+def test_force_reread_reclaims_only_stale_running_readings(education_client, monkeypatch):
+    import time
+
+    from open_webui.models.teaching_trials import TeachingCall
+
+    client, teacher, _, student, _, factory = education_client
+    _, sid, _ = setup(client, teacher, student)
+    calls = model_stub(monkeypatch)
+    url = f'/api/v1/writing-sessions/{sid}/readings'
+    first = client.post(url, json={'purpose': 'first_read'}).json()
+    assert first['status'] == 'ready'
+
+    # 已完成的阅读即使显式重读也只复用，绝不覆盖结果。
+    assert client.post(url, json={'purpose': 'first_read', 'force': True}).json()['id'] == first['id']
+    assert len(calls) == 1
+
+    def freeze(age):
+        with factory() as db:
+            db.query(RevisionReading).filter_by(id=first['id']).update(
+                {'status': 'running', 'created_at': int(time.time()) - age, 'completed_at': None}
+            )
+            db.query(TeachingCall).filter_by(id=first['id']).update({'status': 'running', 'completed_at': None})
+            db.commit()
+
+    # 记录才跑了几十秒：显式重读仍然复用，不和正在生成的请求双发。
+    freeze(30)
+    assert client.post(url, json={'purpose': 'first_read', 'force': True}).json()['id'] == first['id']
+    assert len(calls) == 1
+
+    # 记录已卡住超过 120 秒：显式重读必须真正重新认领，而不是静默返回旧记录。
+    freeze(200)
+    reclaimed = client.post(url, json={'purpose': 'first_read', 'force': True})
+    assert reclaimed.status_code == 200, reclaimed.text
+    assert len(calls) == 2
+    assert reclaimed.json()['id'] != first['id']

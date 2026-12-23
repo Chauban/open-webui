@@ -47,7 +47,7 @@ vi.mock('$app/stores', async () => {
 });
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$lib/stores/chatList', () => sidebar);
-vi.mock('svelte-sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock('svelte-sonner', () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() } }));
 vi.mock('$lib/components/chat/Chat.svelte', () => import('./test-fixtures/WorkspaceChat.svelte'));
 vi.mock('./WritingEditor.svelte', () => import('./test-fixtures/WritingEditor.svelte'));
 vi.mock('./TextImportActions.svelte', () => import('./test-fixtures/WorkspaceEmpty.svelte'));
@@ -62,7 +62,9 @@ vi.mock('./ReflectionAnswerForm.svelte', () => import('./test-fixtures/Workspace
 vi.mock('./EditorImportDialog.svelte', () => import('./test-fixtures/WorkspaceEmpty.svelte'));
 vi.mock('./ThinkingSwitch.svelte', () => import('./test-fixtures/WorkspaceEmpty.svelte'));
 
+import { toast } from 'svelte-sonner';
 import WritingWorkspaceShell from './WritingWorkspaceShell.svelte';
+import { READING_STALL_MS } from './reading-watchdog';
 import { createWritingBackup } from '$lib/utils/writing-backup';
 import { textDocument } from '$lib/utils/writing-document';
 
@@ -128,6 +130,7 @@ afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
 	vi.resetAllMocks();
+	vi.useRealTimers();
 	sessionStorage.clear();
 });
 
@@ -191,7 +194,9 @@ test.each([
 	expect(api.resetDraftBaseline).toHaveBeenCalledTimes(1);
 	expect(api.resetDraftBaseline).toHaveBeenCalledWith(localStorage.token, 'session-1');
 	request.resolve();
-	expect(await screen.findByPlaceholderText('Paste your first draft here, or drop a file in')).toBeTruthy();
+	expect(
+		await screen.findByPlaceholderText('Paste your first draft here, or drop a file in')
+	).toBeTruthy();
 	expect(screen.queryByRole('button', { name: 'Withdraw first draft' })).toBeNull();
 });
 
@@ -201,7 +206,10 @@ test.each(['submitted', 'returned'])('交过的作业不能撤回初稿（%s）'
 		props: {
 			loadWorkspace: async () => ({
 				...data,
-				writing_session: { ...data.writing_session, status: status === 'returned' ? 'draft' : status },
+				writing_session: {
+					...data.writing_session,
+					status: status === 'returned' ? 'draft' : status
+				},
 				review: status === 'returned' ? { review_status: 'returned' } : null
 			})
 		},
@@ -214,7 +222,9 @@ test.each(['submitted', 'returned'])('交过的作业不能撤回初稿（%s）'
 test('撤回失败时弹窗提示错误，未保存的修改仍可保存', async () => {
 	api.resetDraftBaseline.mockRejectedValueOnce(new Error('Withdrawal failed'));
 	await openWriting();
-	await fireEvent.input(screen.getByTestId('workspace-editor'), { target: { value: '刚刚改写的正文' } });
+	await fireEvent.input(screen.getByTestId('workspace-editor'), {
+		target: { value: '刚刚改写的正文' }
+	});
 	await fireEvent.click(screen.getByRole('button', { name: 'Withdraw first draft' }));
 	const dialog = await screen.findByRole('dialog', { name: 'Withdraw first draft and start over' });
 	await fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm withdrawal' }));
@@ -291,7 +301,9 @@ test.each(['revise_argument'])('%s 确认初稿后启动初读，失败保留原
 	);
 	expect(api.getPendingWritingDraft).not.toHaveBeenCalled();
 	expect(api.teachingApi).not.toHaveBeenCalled();
-	const submitButton = screen.getByRole('button', { name: 'Submit Assignment' }) as HTMLButtonElement;
+	const submitButton = screen.getByRole('button', {
+		name: 'Submit Assignment'
+	}) as HTMLButtonElement;
 	expect(submitButton.disabled).toBe(true);
 	api.getRevisionReadings.mockResolvedValue([{ purpose: 'first_read', status: 'ready' }]);
 	await fireEvent.click(screen.getByRole('button', { name: '重试初读' }));
@@ -638,4 +650,77 @@ test('离线积累超过千条编辑记录后分批同步，完整成功才移�
 		1000, 5
 	]);
 	expect(createWritingBackup('student-1', 'session-1', 'draft').list()).toEqual([]);
+});
+
+const runningReading = {
+	id: 'reading-1',
+	sequence_no: 1,
+	purpose: 'first_read',
+	status: 'running',
+	created_at: 1000,
+	context: {}
+};
+
+async function openStuckReading() {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	api.getRevisionReadings.mockResolvedValue([runningReading]);
+	const data = workspace(true);
+	data.initial_state.readings = [runningReading];
+	render(WritingWorkspaceShell, {
+		props: { loadWorkspace: vi.fn().mockResolvedValue(data) },
+		context
+	});
+	await screen.findByTestId('workspace-editor');
+	await vi.advanceTimersByTimeAsync(READING_STALL_MS);
+	return await screen.findByTestId('reading-lock-recovery');
+}
+
+test('刷新状态后看门狗重新计时：服务端状态没变也不会永久解除恢复条', async () => {
+	await openStuckReading();
+	await fireEvent.click(screen.getByText('刷新状态'));
+	await waitFor(() => expect(screen.queryByTestId('reading-lock-recovery')).toBeNull());
+	// 状态仍然是 running，响应式键不变；恢复动作必须显式重新武装看门狗。
+	await vi.advanceTimersByTimeAsync(READING_STALL_MS);
+	expect(await screen.findByTestId('reading-lock-recovery')).toBeTruthy();
+});
+
+test('重新读取带 force；服务端未重新认领时明确提示而不是静默无响应', async () => {
+	await openStuckReading();
+	api.requestRevisionReading.mockResolvedValue(runningReading);
+	await fireEvent.click(screen.getByText('重新读取'));
+	await waitFor(() =>
+		expect(api.requestRevisionReading).toHaveBeenCalledWith(
+			localStorage.token,
+			'session-1',
+			'first_read',
+			undefined,
+			{ force: true }
+		)
+	);
+	await waitFor(() =>
+		expect(toast.info).toHaveBeenCalledWith('服务端仍在处理上一次阅读，请稍候。')
+	);
+});
+
+test('被 force 接管后旧请求的返回不覆盖 readings，也不误清忙碌状态', async () => {
+	await openStuckReading();
+	const first = deferred<any>();
+	const second = deferred<any>();
+	const ready = { ...runningReading, status: 'ready' };
+	api.requestRevisionReading.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+	await fireEvent.click(screen.getByText('重新读取'));
+	await waitFor(() => expect(api.requestRevisionReading).toHaveBeenCalledTimes(1));
+	await vi.advanceTimersByTimeAsync(READING_STALL_MS);
+	await screen.findByTestId('reading-lock-recovery');
+	await fireEvent.click(screen.getByText('重新读取'));
+	await waitFor(() => expect(api.requestRevisionReading).toHaveBeenCalledTimes(2));
+	first.resolve(runningReading);
+	await tick();
+	// 旧请求过期：既不能把界面标成不忙，也不能覆盖新请求的结果。
+	expect(screen.getByTestId('workspace-chat').getAttribute('aria-busy')).toBe('true');
+	api.getRevisionReadings.mockResolvedValue([ready]);
+	second.resolve(ready);
+	await waitFor(() =>
+		expect(screen.getByTestId('workspace-chat').getAttribute('aria-busy')).toBe('false')
+	);
 });

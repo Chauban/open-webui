@@ -2573,6 +2573,7 @@ def _ensure_draft_baseline_open(session: WritingSessionModel, db: Session) -> No
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail='First draft has already been submitted',
+            headers={'X-Writing-Error-Code': 'baseline_already_submitted'},
         )
 
 
@@ -2852,7 +2853,11 @@ async def submit_draft_baseline(
     from open_webui.models.notes import Note
     pending = (db.get(Note, session.note_id).data or {}).get('pending_draft')
     if pending is not None and (pending['revision'] != form_data.expected_draft_revision or pending['content_json'] != content['json']):
-        raise HTTPException(409, 'This draft changed in another window. Reload before saving.')
+        raise HTTPException(
+            409,
+            'This draft changed in another window. Reload before saving.',
+            headers={'X-Writing-Error-Code': 'draft_revision_conflict'},
+        )
     if len(''.join(content['md'].split())) < max(1, assignment.draft_min_chars):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -2868,6 +2873,7 @@ async def submit_draft_baseline(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail='First draft has already been submitted',
+            headers={'X-Writing-Error-Code': 'baseline_already_submitted'},
         )
     return updated
 

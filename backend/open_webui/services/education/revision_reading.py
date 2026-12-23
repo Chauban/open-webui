@@ -73,6 +73,8 @@ class ReadingRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     purpose: ReadingPurpose
     model_id: str | None = None
+    # 显式重读（学生点「重新读取」）：默认 False，完全向后兼容；只对已持续足够久的 running 记录放行重新认领。
+    force: bool = False
 
 
 class ReadingObservation(BaseModel):
@@ -241,7 +243,17 @@ async def read_revision(request, user, session, assignment, form, db, dialogue):
     )
     prior_attempts = list((row.context or {}).get('attempts', [])) if row is not None else []
     now = int(time.time())
-    if row is not None and (row.status == 'ready' or row.status == 'running' and now - row.created_at < 300):
+    # 显式重读：只对已持续至少 120 秒（小于前端 180 秒看门狗）的 running 记录放行重新认领，
+    # 既不让「重新读取」在 90～300 秒窗口内静默无效，也不至于和仍在正常生成的请求双发；ready 记录永不重跑。
+    force_reclaim = (
+        bool(getattr(form, 'force', False))
+        and row is not None
+        and row.status == 'running'
+        and now - row.created_at >= 120
+    )
+    if row is not None and not force_reclaim and (
+        row.status == 'ready' or row.status == 'running' and now - row.created_at < 300
+    ):
         result = serialize_reading(row)
         db.commit()
         return result

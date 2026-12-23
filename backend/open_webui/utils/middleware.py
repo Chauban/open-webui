@@ -2120,7 +2120,12 @@ async def chat_completion_files_handler(
 
 
 async def convert_url_images_to_base64(form_data, user=None):
+    from open_webui.env import CHAT_IMAGE_INLINE_MAX_BYTES, CHAT_IMAGE_INLINE_MAX_COUNT
+    from open_webui.utils.files import ImageInlineBudget
+
     messages = form_data.get('messages', [])
+    # 一次请求共用一份预算:数量与累计原始字节任一超限就立刻 413,不再继续读图。
+    budget = ImageInlineBudget(CHAT_IMAGE_INLINE_MAX_COUNT, CHAT_IMAGE_INLINE_MAX_BYTES)
 
     for message in messages:
         content = message.get('content')
@@ -2142,11 +2147,16 @@ async def convert_url_images_to_base64(form_data, user=None):
             else:
                 image_url = ''
             if image_url.startswith('data:image/'):
+                # 客户端已内联的图片同样占用数量与字节预算，避免直接传 data: 绕过 16 张 / 24 MiB 上限。
+                # 只按 base64 负载长度估算原始字节，不解码整张图。
+                budget.claim_image()
+                _, _, encoded = image_url.partition(',')
+                budget.add_bytes(len(encoded) * 3 // 4)
                 new_content.append(item)
                 continue
 
             try:
-                base64_data = await get_image_base64_from_url(image_url, user=user)
+                base64_data = await get_image_base64_from_url(image_url, user=user, budget=budget)
                 if base64_data:
                     image_url_payload = {'url': base64_data}
                     if isinstance(image_url_data, dict) and image_url_data.get('detail'):
@@ -2159,6 +2169,9 @@ async def convert_url_images_to_base64(form_data, user=None):
                     )
                 else:
                     new_content.append(item)
+            except HTTPException:
+                # 超限必须让调用方看到 413,不能被当成「这张图转换失败」吞掉。
+                raise
             except Exception as e:
                 log.debug('Error converting image URL to base64: %s', e)
                 new_content.append(item)

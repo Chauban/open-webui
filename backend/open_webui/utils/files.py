@@ -51,7 +51,37 @@ _IMAGE_MIME_FALLBACK = {
 }
 
 
-async def get_image_base64_from_url(url: str, user=None) -> Optional[str]:
+IMAGE_COUNT_LIMIT_MESSAGE = '本次发送的图片数量超过上限（最多 {limit} 张）。请减少图片后重新发送。'
+IMAGE_BYTES_LIMIT_MESSAGE = '本次发送的图片总大小超过上限（约 {limit} MB）。请减少图片或压缩后重新发送。'
+
+
+class ImageInlineBudget:
+    """一次请求里内联图片的累计预算。
+
+    先占一张的名额,再边读边累计原始字节:超限立刻抛 HTTP 413,
+    不会先把整批图片读进内存再报错。
+    """
+
+    def __init__(self, max_count: int, max_bytes: int) -> None:
+        self.max_count = max_count
+        self.max_bytes = max_bytes
+        self.count = 0
+        self.used = 0
+
+    def claim_image(self) -> None:
+        if self.count + 1 > self.max_count:
+            raise HTTPException(413, IMAGE_COUNT_LIMIT_MESSAGE.format(limit=self.max_count))
+        self.count += 1
+
+    def add_bytes(self, size: int) -> None:
+        self.used += size
+        if self.used > self.max_bytes:
+            raise HTTPException(
+                413, IMAGE_BYTES_LIMIT_MESSAGE.format(limit=round(self.max_bytes / 1024 / 1024))
+            )
+
+
+async def get_image_base64_from_url(url: str, user=None, budget: Optional[ImageInlineBudget] = None) -> Optional[str]:
     try:
         if url.startswith('http'):
             from open_webui.models.config import Config
@@ -77,12 +107,16 @@ async def get_image_base64_from_url(url: str, user=None) -> Optional[str]:
                     url, ssl=AIOHTTP_CLIENT_SESSION_SSL, allow_redirects=AIOHTTP_CLIENT_ALLOW_REDIRECTS
                 ) as response:
                     response.raise_for_status()
+                    if budget is not None:
+                        budget.claim_image()
                     image_data = bytearray()
                     total = 0
                     async for chunk in response.content.iter_chunked(64 * 1024):
                         total += len(chunk)
                         if max_bytes is not None and total > max_bytes:
                             return None
+                        if budget is not None:
+                            budget.add_bytes(len(chunk))
                         image_data.extend(chunk)
                     encoded_string = base64.b64encode(image_data).decode('utf-8')
                     content_type = response.headers.get('Content-Type', 'image/png')
@@ -90,8 +124,10 @@ async def get_image_base64_from_url(url: str, user=None) -> Optional[str]:
         else:
             # Non-URL string — treat as file_id. Delegate to the canonical
             # file-ID resolver which enforces ownership/access checks.
-            return await get_image_base64_from_file_id(url, user=user)
+            return await get_image_base64_from_file_id(url, user=user, budget=budget)
 
+    except HTTPException:
+        raise
     except Exception:
         return None
 
@@ -197,7 +233,9 @@ async def get_file_url_from_base64(request, base64_file_string, metadata, user):
     return None
 
 
-async def get_image_base64_from_file_id(id: str, user=None) -> Optional[str]:
+async def get_image_base64_from_file_id(
+    id: str, user=None, budget: Optional[ImageInlineBudget] = None
+) -> Optional[str]:
     file = await Files.get_file_by_id(id)
     if not file:
         return None
@@ -217,16 +255,27 @@ async def get_image_base64_from_file_id(id: str, user=None) -> Optional[str]:
         file_path = Path(file_path)
 
         # Check if the file already exists in the cache
-        if file_path.is_file():
-            async with aiofiles.open(file_path, 'rb') as image_file:
-                encoded_string = base64.b64encode(await image_file.read()).decode('utf-8')
-            content_type = mimetypes.guess_type(file_path.name)[0] or (file.meta or {}).get('content_type')
-            if not content_type and ENABLE_IMAGE_CONTENT_TYPE_EXTENSION_FALLBACK:
-                content_type = _IMAGE_MIME_FALLBACK.get(file_path.suffix.lower())
-            if not content_type:
-                return None
-            return f'data:{content_type};base64,{encoded_string}'
-        else:
+        if not file_path.is_file():
             return None
+
+        content_type = mimetypes.guess_type(file_path.name)[0] or (file.meta or {}).get('content_type')
+        if not content_type and ENABLE_IMAGE_CONTENT_TYPE_EXTENSION_FALLBACK:
+            content_type = _IMAGE_MIME_FALLBACK.get(file_path.suffix.lower())
+        if not content_type:
+            return None
+
+        # 先占名额,再边读边累计原始字节:超限立刻 413,不会把整批原图读进内存。
+        if budget is not None:
+            budget.claim_image()
+        image_data = bytearray()
+        async with aiofiles.open(file_path, 'rb') as image_file:
+            while chunk := await image_file.read(1024 * 1024):
+                if budget is not None:
+                    budget.add_bytes(len(chunk))
+                image_data.extend(chunk)
+        encoded_string = base64.b64encode(bytes(image_data)).decode('utf-8')
+        return f'data:{content_type};base64,{encoded_string}'
+    except HTTPException:
+        raise
     except Exception:
         return None

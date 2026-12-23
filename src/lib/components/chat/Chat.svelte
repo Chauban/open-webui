@@ -178,6 +178,12 @@
 	export let allowAssignmentWorkspaceChat = false;
 	export let lockModelOverrides = false;
 	export let fixedTeachingModel: Model | null = null;
+	// 修订初稿作业的模型由老师绑定决定：即使辅导摘要还没到，也不给学生模型选择器。
+	export let lockModelSelection = false;
+	$: fixedModelLabel =
+		fixedTeachingModel?.name ??
+		fixedTeachingModel?.id ??
+		(lockModelSelection ? $i18n.t('由老师设定') : null);
 	$: chatModels = fixedTeachingModel ? [fixedTeachingModel] : $models;
 	$: if (fixedTeachingModel) {
 		selectedModels = [fixedTeachingModel.id];
@@ -4803,7 +4809,7 @@
 									{#if freeChat}<FreeChatNotice />{/if}
 									<slot name="input-accessory" />
 									<MessageInput
-										fixedModelName={fixedTeachingModel?.name ?? fixedTeachingModel?.id ?? null}
+										fixedModelName={fixedModelLabel}
 										{revisionAction}
 										bind:this={messageInput}
 										{history}
@@ -4898,7 +4904,7 @@
 									{#if freeChat}<FreeChatNotice />{/if}
 									<slot name="input-accessory" />
 									<MessageInput
-										fixedModelName={fixedTeachingModel?.name ?? fixedTeachingModel?.id ?? null}
+										fixedModelName={fixedModelLabel}
 										bind:this={messageInput}
 										{history}
 										{taskIds}

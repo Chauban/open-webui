@@ -796,9 +796,25 @@ async def formal_first_read(request, user, session, assignment, form, db, dialog
     if old and old.status in ('ready', 'running'):
         reading = db.get(RevisionReading, old.id)
         if reading:
-            result = serialize_reading(reading)
+            # 显式重读：只对已持续至少 120 秒（小于前端 180 秒看门狗）的 running 记录放行重新认领；
+            # ready 记录永远复用，绝不覆盖已完成的结果。
+            reclaim = (
+                bool(getattr(form, 'force', False))
+                and old.status == 'running'
+                and int(time.time()) - reading.created_at >= 120
+            )
+            if not reclaim:
+                result = serialize_reading(reading)
+                db.commit()
+                return result
+            # 显式重读接管：把陈旧的 running 记录留档为失败，既不让它继续挡住本会话的后续请求，
+            # 也不让它的迟到响应覆盖新一次阅读；记录本身保留，审计链完整。
+            finished_at = int(time.time())
+            old.status = 'failed'
+            old.completed_at = finished_at
+            reading.status = 'failed'
+            reading.completed_at = finished_at
             db.commit()
-            return result
     # Keep failed evidence and give the next attempt its own idempotency key.
     if old:
         request_key += ':' + str(uuid.uuid4())

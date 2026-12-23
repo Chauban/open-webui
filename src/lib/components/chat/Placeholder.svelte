@@ -115,6 +115,11 @@
 				<div class="text-xl text-gray-700 dark:text-gray-200">
 					{$i18n.t('Talk through your draft with the AI')}
 				</div>
+				<ul class="mt-3 space-y-1 text-sm text-gray-500 dark:text-gray-400">
+					<li>{$i18n.t('在右侧写正文：初稿和修改都写在右边的写作区。')}</li>
+					<li>{$i18n.t('在左侧与 AI 讨论：把想改的地方告诉 AI，它会给出建议。')}</li>
+					<li>{$i18n.t('完成后提交：保存无误后，点击「提交作业」。')}</li>
+				</ul>
 			{:else if $selectedFolder}
 				<FolderTitle
 					folder={$selectedFolder}

@@ -226,6 +226,7 @@ Right Write 基于 Open WebUI v0.11.2。前端使用 Svelte 5、SvelteKit 2、Ty
 - `routers/openai.py` 的提供商适配层最多发送主、备各一次；配置备用时不再执行原同供应商重试循环。仅超时或 HTTP 408/504 切换，其他 HTTP 错误直接返回。未配置备用保留原自动重发行为。非流式每路读取超时 90 秒、总时限 100 秒；流式首段/段间空闲 45 秒，开始转发后不切换；响应返回前总预算 200 秒。取消与断开不启动备用。
 - 教学版本固定提示词、逻辑模型、生成参数与过滤器边界；API 路由、备用模型、思考协议及能力标记属于管理员运行配置。新调用校验模型授权及可用性后捕获当前运行配置，无需重新发布作业；模型底模或过滤器语义变更仍要求发布。一次调用及内部重试共享捕获的配置，历史发布版本和已完成调用不改写。每次尝试保存实际模型、连接指纹、是否备用、耗时和结果，不保存密钥。初读和正式调用仍只产生一条阅读记录及一条最终回复。
 - 阅读运行时把 `context.retrying` 持久化，前端在 POST 等待期间每两秒读取状态，结束/销毁停止，丢弃迟到的 GET。聊天通过既有 status 事件通知，输出开始或失败后结束重试提示。
+- 运行时降级与分身份报错（2026-12-23）：`resolve_fallback` 解析备用线路失败（停用、被删、连接失效）时记 warning 并返回 `None`，本次调用降级为只走主线路，不再让整次请求失败；主线路在输出开始前超时也不回落到不可用的备用。`validate_model_fallback` 与教学模型设置接口的保存校验仍然严格返回 400。`provider_route` 的拒绝提示经 `unavailable_detail` 按身份区分：管理员保留完整排障说明，其他身份只看到「模型暂时不可用，请稍后重试；如仍失败，请联系老师。」。
 
 ### 2026-11-08 作业材料完整读取
 
@@ -273,4 +274,13 @@ Right Write 基于 Open WebUI v0.11.2。前端使用 Svelte 5、SvelteKit 2、Ty
 - `writing-backup.ts` 同步备份初稿与正文，按账号/会话/阶段/页面实例分键，晚到的保存响应只清理本页已确认的快照。恢复待同步操作保留原 batch、时间与来源，不补造操作历史；不同基线或初稿 revision 不盲目覆盖。销毁页面保留本地备份，不再启动新的保存请求。
 - `writing-save.ts` 按 HTTP 状态分类，教育 API 保留状态、Retry-After、错误编号与字段。保存写请求限时 20 秒；400/401/403/404/409/413/422 不自动重试，网络/408/429/5xx 最多重试三次。串行保存协调器避免多个强制保存并发；正文、版本、操作及来源全部完成才清理对应备份，来源保存失败时保留已生成版本标识用于重试。
 - `WritingSaveRoute` 只诊断写作保存类写请求，覆盖权限依赖、文档校验、请求校验及服务异常；返回错误编号，日志仅记编号、路由模板、状态、静态错误分类、字段位置和构建标识，不记录用户 ID、原始请求、稿件、附件文字或异常值。`DocumentValidationError` 提供安全的结构字段路径。
+- 存稿冲突错误码（2026-12-23）：`document_workflow.save_pending_draft` 的乐观锁 409 与确认初稿时的暂存 revision 冲突 409 带 `X-Writing-Error-Code: draft_revision_conflict`；重复确认初稿的 409 带 `baseline_already_submitted`。前端 `writing-save.ts` 只把这两个错误码、以及不带错误码的 409 识别为冲突（带其他错误码的 409 不是稿件冲突，重新加载解决不了），`WritingSaveNotice` 在冲突时增加冲突说明与「重新加载最新稿件」（先备份再载入；备份写入失败即中止并提示，只有真正加载成功才提示成功）。
+- 构建号（2026-12-23）：`save_diagnostics.BUILD_ID` 优先取 `DEPLOYMENT_ID`，仅在没有构建号时回退 `WEBUI_BUILD_HASH`；`deploy/remote.sh` 在启动应用前把已存在的 `WEBUI_BUILD_HASH=` 行对齐到本次部署目标，不新增变量、不打印文件内容；对齐用保留 inode 的原地覆写（`mktemp` + `cat > $ENV_FILE`），不用会换新 inode、把属主改成 root 的 `sed -i`，并在启动应用前以应用用户身份自检环境文件可读。
 - 粘贴边界在 `writing-paste.ts` 规范对齐与链接，后端支持当前编辑器输出的链接 `title`（字符串或 null），仍严格校验文档、链接协议和材料引用。`RichTextInput` 使用 ProseMirror 文档比较，避免双编辑器比较无原型属性对象时报错。真实 TipTap 输出由 `writing-save-contract.dom.test.ts` 核对固定契约，后端 `test_writing_save_diagnostics.py` 使用同一契约通过真实 HTTP 保存/回读，并检查诊断隐私。
+
+## 对话与图片体积上限、锁定恢复（2026-12-23）
+
+- `env.py` 新增 `CHAT_IMAGE_INLINE_MAX_COUNT`（默认 16）、`CHAT_IMAGE_INLINE_MAX_BYTES`（默认 24 MiB）与 `OPENAI_MAX_PAYLOAD_BYTES`（默认 48 MiB），均为环境变量，无新增迁移或数据回填。
+- `utils/files.py` 的 `ImageInlineBudget` 只对服务端内联路径（file-id / URL → base64）计数并累计原始字节，按 1 MiB 分块边读边累计，超限立刻抛 413，不再吞成单图转换失败；`utils/middleware.py` 的 `convert_url_images_to_base64` 共用一份预算并原样抛出 413。客户端已内联的 `data:` URL 同样占用同一份预算（先占名额，再按 base64 负载长度 `len * 3 // 4` 估算原始字节，不解码整图），超限同样 413，不能绕过上限；教学多模态直读路径自带 16 张 / 16 MiB 上限，不受影响。
+- `routers/openai.py` 在序列化出站 JSON 之后按连接级 `max_payload_bytes` 或全局默认值校验字节数，超限记 warning 并抛 413，不向服务商发送请求；主线路与备用线路同一路径。服务商返回 413 不重试（`utils/retry.py` 只对 429/5xx 重试）。
+- 前端：`reading-watchdog.ts` 提供阅读锁定看门狗（阈值 180 秒；触发后 `isArmed()` 为 false，恢复动作显式 `progress()` 重新计时；`chatReadingBusy` 期间不计时），`ReadingLock.svelte` 把恢复条渲染在 `inert` 容器之外；`Chat.svelte` 新增 `lockModelSelection`，初稿修订作业隐藏模型下拉并显示「由老师设定」；`Placeholder.svelte` 在写作区空态给出三条中英文引导；`src/app.css` 补齐跨平台中文字体回退栈。

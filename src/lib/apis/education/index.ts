@@ -33,6 +33,7 @@ const parseErrorResponse = async (res: Response) => {
 	const metadata = {
 		status: res.status,
 		requestId: res.headers.get('x-request-id') ?? undefined,
+		code: res.headers.get('x-writing-error-code') ?? undefined,
 		field: res.headers.get('x-writing-error-field') ?? undefined,
 		retryAfterMs: retryAfter
 			? Math.max(
@@ -1420,12 +1421,14 @@ export const requestRevisionReading = (
 	token: string,
 	sessionId: string,
 	purpose: ReadingPurpose,
-	modelId?: string
+	modelId?: string,
+	// force：学生点「重新读取」时显式重读，允许服务端跳过陈旧 running 记录的复用窗口重新认领。
+	options?: { force?: boolean }
 ): Promise<RevisionReading> =>
 	fetch(`${WEBUI_API_BASE_URL}/writing-sessions/${sessionId}/readings`, {
 		method: 'POST',
 		headers: withAuth(token),
-		body: JSON.stringify({ purpose, model_id: modelId })
+		body: JSON.stringify({ purpose, model_id: modelId, force: options?.force === true })
 	}).then(handleJson);
 
 export type ProcessSnapshot = {
