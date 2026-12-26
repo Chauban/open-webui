@@ -13,7 +13,13 @@ test('存稿失败时给出重试保存，冲突时额外给出重新加载最�
 	const reload = vi.fn();
 	render(WritingSaveNotice, {
 		props: {
-			problem: { message: '稿件状态已变化', retryable: false, login: false, conflict: true },
+			problem: {
+				message: '稿件状态已变化',
+				retryable: false,
+				login: false,
+				conflict: true,
+				baselineSubmitted: false
+			},
 			onRetry: retry,
 			onReload: reload
 		},
@@ -30,7 +36,13 @@ test('存稿失败时给出重试保存，冲突时额外给出重新加载最�
 test('非冲突失败不显示重新加载最新稿件', () => {
 	render(WritingSaveNotice, {
 		props: {
-			problem: { message: '服务器暂时无法保存', retryable: true, login: false, conflict: false }
+			problem: {
+				message: '服务器暂时无法保存',
+				retryable: true,
+				login: false,
+				conflict: false,
+				baselineSubmitted: false
+			}
 		},
 		context
 	});

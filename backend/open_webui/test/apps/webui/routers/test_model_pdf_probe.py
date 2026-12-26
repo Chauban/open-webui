@@ -35,7 +35,7 @@ records = health_records
 @pytest.fixture
 def probe_env(monkeypatch):
     with migrated_database() as url:
-        async_url = url.replace('sqlite:///', 'sqlite+aiosqlite:///', 1)
+        async_url = internal_db._make_async_url(url)
         async_engine = create_async_engine(async_url, poolclass=NullPool)
         async_factory = async_sessionmaker(async_engine, expire_on_commit=False)
         monkeypatch.setattr(internal_db, 'AsyncSessionLocal', async_factory)
