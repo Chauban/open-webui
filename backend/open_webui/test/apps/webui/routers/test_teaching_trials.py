@@ -339,6 +339,7 @@ def test_trial_and_formal_first_read_provider_boundary_matches(env):
     assert result.status_code == 200, result.text
     assert result.json()['status'] == 'ready'
     assert env.calls[0] == env.calls[1]
+    assert env.calls[0]['messages'][0]['content'].count('【当前日期】') == 1
     assert result.json()['context']['ai_revision'] == 1
 
 
@@ -632,7 +633,9 @@ def test_formal_chat_resolves_assignment_before_ordinary_model_acl(env, monkeypa
     with env.factory() as db:
         call = db.query(TeachingCall).filter_by(session_id=sid).one()
         assert call.status == 'ready'
-        assert env.calls[-1]['messages'][0]['content'] == runtime.system_context(call.context['config'])
+        system = env.calls[-1]['messages'][0]['content']
+        assert system.startswith(runtime.system_context(call.context['config']) + '\n\n【当前日期】')
+        assert system.count('【当前日期】') == 1
         assert call.context['image_reading_enabled'] is image_enabled
         if with_materials:
             assert call.context['materials'][0]['id'] == 'request-evidence'

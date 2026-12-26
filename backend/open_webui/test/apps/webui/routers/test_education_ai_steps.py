@@ -3,6 +3,7 @@
 import ast
 import asyncio
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -179,7 +180,36 @@ def test_describe_steps_flags_missing_models():
     assert (rows['image_parsing'].model_name, rows['image_parsing'].model_available) == ('Vision', True)
 
 
+def test_teaching_date_refreshes_at_beijing_midnight_without_rewriting_history(monkeypatch):
+    times = iter([
+        datetime(2026, 12, 31, 15, 59, tzinfo=timezone.utc),
+        datetime(2026, 12, 31, 16, tzinfo=timezone.utc),
+    ])
+    monkeypatch.setattr(ai_steps, 'datetime', SimpleNamespace(now=lambda tz: next(times).astimezone(tz)))
+    messages = [
+        {'role': 'system', 'content': '教师提示词'},
+        {'role': 'assistant', 'content': '2026年11月还没有到来'},
+        {'role': 'user', 'content': '请复看2026年11月16日的记录'},
+    ]
+    before = ai_steps.with_teaching_date(messages)
+    after = ai_steps.with_teaching_date(messages)
+    assert before[0]['content'] == '教师提示词\n\n【当前日期】今天是2026年12月31日，星期四（北京时间，UTC+8）。'
+    assert after[0]['content'] == '教师提示词\n\n【当前日期】今天是2027年1月1日，星期五（北京时间，UTC+8）。'
+    assert messages[0]['content'] == '教师提示词'
+    assert before[1:] == after[1:] == messages[1:]
+
+
+def test_teaching_date_adds_one_text_part_without_mutating_system_blocks():
+    parts = [{'type': 'text', 'text': '要求'}, {'type': 'text', 'text': '材料'}]
+    result = ai_steps.with_teaching_date([{'role': 'system', 'content': parts}])
+    assert len(parts) == 2
+    assert result[0]['content'][:-1] == parts
+    assert result[0]['content'][-1]['text'].startswith('【当前日期】')
+
+
 def test_call_step_model_sends_the_step_setting(monkeypatch):
+    instant = datetime(2026, 12, 24, 8, 6, tzinfo=timezone.utc)
+    monkeypatch.setattr(ai_steps, 'datetime', SimpleNamespace(now=instant.astimezone))
     sent = []
     policy = _policy(
         first_read={'model': None, 'thinking': 'high'}, reader_check={'model': None, 'thinking': 'model_default'}
@@ -201,10 +231,18 @@ def test_call_step_model_sends_the_step_setting(monkeypatch):
     asyncio.run(call_step_model(None, None, 'reader_check', StepModel(model_id='m', fixed=False), messages))
     asyncio.run(call_step_model(None, None, 'image_parsing', StepModel(model_id='vision', fixed=True), messages))
 
+    assert messages == [{'role': 'user', 'content': 'hi'}]
+    for payload, _ in sent:
+        assert payload['messages'][0]['role'] == 'system'
+        assert payload['messages'][0]['content'].startswith('【当前日期】')
+        assert payload['messages'][1:] == messages
     assert sent[0] == (
         {
             'model': 'm',
-            'messages': messages,
+            'messages': [
+                {'role': 'system', 'content': '【当前日期】今天是2026年12月24日，星期四（北京时间，UTC+8）。'},
+                *messages,
+            ],
             'stream': False,
             'thinking_level': 'high',
             'metadata': {'retry_transient': True},

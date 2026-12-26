@@ -212,6 +212,26 @@ def test_assignment_chat_drops_student_overrides_even_when_permitted(education_c
     assert sent['folder_id'] == project_id
 
 
+def test_date_in_writing_workspaces_only(education_client, monkeypatch):
+    from starlette.requests import Request
+    from open_webui.utils.middleware import process_chat_payload
+
+    client, teacher, _, student, _, factory = education_client
+    monkeypatch.setattr(internal_db, 'SessionLocal', factory)
+    assignment = _prepare_assignment_flow(client, teacher, student)['workspace']['project']['id']
+    asyncio.run(Config.upsert({'education.personal_writing.teacher': True}))
+    UserContext.current_user = teacher
+    personal = client.post('/api/v1/me/writing/personal', json={'title': '随笔'}).json()['project']['id']
+    model = {'id': 'date-test', 'info': {'meta': {}}}
+    client.app.state.MODELS = {model['id']: model}
+    for user, folder in ((student, assignment), (teacher, personal), (teacher, None)):
+        request = Request({'type': 'http', 'headers': [], 'app': client.app})
+        body = {'model': model['id'], 'messages': [{'role': 'user', 'content': '请看看这段'}]}
+        payload, _, _ = asyncio.run(process_chat_payload(request, body, user, {'folder_id': folder}, model))
+        systems = [m['content'] for m in payload['messages'] if m['role'] == 'system']
+        assert ''.join(systems).count('【当前日期】') == int(folder is not None)
+
+
 def test_chat_outside_assignments_follows_permissions(education_client, monkeypatch):
     asyncio.run(Config.upsert({"education.personal_writing.teacher": True}))
     client, teacher, _, student, _, SessionLocal = education_client

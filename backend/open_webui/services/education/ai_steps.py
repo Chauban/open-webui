@@ -10,7 +10,9 @@ call_step_model 发出并写明步骤；测试逐一核对教学代码里的模�
 """
 
 import logging
+from datetime import datetime
 from typing import Literal, Optional
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -236,6 +238,23 @@ async def resolve_step_model(
     return StepModel(model_id=requested_model_id, fixed=False)
 
 
+def with_teaching_date(messages: list[dict]) -> list[dict]:
+    """Add Beijing's date to this request only, leaving prompts and reusable history intact."""
+    today = datetime.now(ZoneInfo('Asia/Shanghai')).date()
+    weekday = '一二三四五六日'[today.weekday()]
+    stamp = f'【当前日期】今天是{today.year}年{today.month}月{today.day}日，星期{weekday}（北京时间，UTC+8）。'
+    if not messages or messages[0].get('role') != 'system':
+        return [{'role': 'system', 'content': stamp}, *messages]
+
+    system = messages[0]
+    content = system['content']
+    if isinstance(content, list):
+        content = [*content, {'type': 'text', 'text': stamp}]
+    else:
+        content = f'{content}\n\n{stamp}'
+    return [{**system, 'content': content}, *messages[1:]]
+
+
 async def call_step_model(
     request,
     user,
@@ -249,7 +268,7 @@ async def call_step_model(
     policy = policy or await get_ai_step_policy()
     payload = {
         'model': model.model_id,
-        'messages': messages,
+        'messages': with_teaching_date(messages),
         'stream': False,
         **thinking_params(getattr(policy, step).thinking),
         # 服务商一时出错时由 OpenAI 兼容路由自动重发;图片识别逐页自己重发(draft_import),这里不叠加。
@@ -270,7 +289,7 @@ async def call_captured_model(request, user, step: StepKey, config, messages, st
     if step not in ('first_read', 'coaching_chat', 'revision_review', 'whole_review'):
         raise ValueError('This stage does not use an assignment teaching model')
     return await generate_chat_completion(request, {
-        'model': config['ai']['model_id'], 'messages': messages, 'stream': stream,
+        'model': config['ai']['model_id'], 'messages': with_teaching_date(messages), 'stream': stream,
         **config['binding']['params'], **thinking_params(config['ai']['thinking']),
         'metadata': {RETRY_TRANSIENT_FLAG: True},
     }, user=user, bypass_system_prompt=True)

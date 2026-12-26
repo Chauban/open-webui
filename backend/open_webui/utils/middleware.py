@@ -81,6 +81,7 @@ from open_webui.tasks import clear_response_stream, save_response_stream
 from open_webui.utils.access_control import has_connection_access, has_permission
 from open_webui.utils.access_control.files import get_owner_accessible_folder_files
 from open_webui.utils.access_control.folders import has_folder_access
+from open_webui.services.education.ai_steps import with_teaching_date
 from open_webui.services.education.revision_reading import current_revision_chat_context, attach_current_revision_draft, revision_model_view
 from open_webui.services.education.task_types import is_revision
 from open_webui.models.education import Education
@@ -2507,6 +2508,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             single_pdf=context.get('single_pdf'),
             delivery_mode_out=delivery_mode_out,
         )
+        form_data['messages'] = with_teaching_date(form_data['messages'])
         context['delivery_mode'] = delivery_mode_out[0] if delivery_mode_out else 'text_only'
         # Both adapters intentionally expose only student text and conversation.
         # No personal memory, model additions, files, tools or actor-dependent filters.
@@ -2762,6 +2764,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             from open_webui.services.education.materials import apply_image_reading_policy, is_image_attachment
             enabled = metadata['education_context']['image_reading_enabled']
             form_data['messages'] = apply_image_reading_policy(form_data['messages'], enabled)
+            form_data['messages'] = with_teaching_date(form_data['messages'])
             if not enabled and 'files' in form_data:
                 form_data['files'] = [f for f in form_data['files'] if not is_image_attachment(f)]
 
